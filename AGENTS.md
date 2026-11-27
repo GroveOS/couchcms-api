@@ -7,4 +7,5 @@ Treat authentication, authorization, and safe handling of site data as core requ
 ## References
 - Local CouchCMS reference: [`.agents/couchcms`](.agents/couchcms/SKILL.md)
 - Official documentation: <https://docs.couchcms.com/>
+- Community-driven documentation, including advanced topics from forum discussions: <https://simonwpt.github.io/CouchDocs/>
 - Community discussions and advanced use cases: <https://www.couchcms.com/forum/>

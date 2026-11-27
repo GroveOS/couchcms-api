@@ -44,5 +44,6 @@ CouchCMS is a tag-driven CMS for PHP templates. This file is now an index into f
 
 - Official site: <https://www.couchcms.com>
 - Docs: <https://docs.couchcms.com>
+- Community-driven CouchDocs, covering advanced topics discussed in the forum: <https://simonwpt.github.io/CouchDocs/>
 - Forum (primary support channel): <https://www.couchcms.com/forum/>
 - GitHub mirror: <https://github.com/CouchCMS/CouchCMS>

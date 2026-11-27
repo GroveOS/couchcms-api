@@ -6,7 +6,7 @@ Treat authentication, authorization, and safe handling of site data as core requ
 
 ## Local development access
 
-During development, agents may access the configured CouchCMS site and use developer-provided super-admin credentials to perform necessary administrative tasks, including registering or updating templates by requesting their PHP files while authenticated. Source the local `.env` for connection details and credentials, and use `curl` with a cookie jar under `.cookies/` to maintain the session. Both paths are Git-ignored and must remain local.
+During development, agents may access the configured CouchCMS site and use developer-provided super-admin credentials to perform necessary administrative tasks, including registering or updating templates by requesting their PHP files while authenticated. Source the local `.env` for `COUCH_URL`, `COUCH_USER`, `COUCH_PASS`, and `COUCH_EMAIL`, and use `curl` with a cookie jar under `.cookies/` to maintain the session. Both paths are Git-ignored and must remain local.
 
 Source only a trusted `.env`; do not print, commit, or disclose credentials, tokens, or cookies. Confirm the target is the intended development site before performing administrative actions. Template registration does not replace manual validation.
 

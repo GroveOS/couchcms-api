@@ -240,14 +240,14 @@
 
 <!--
 	:: VARIABLES
-	| 'config' -- brings in couch/config.php constancts (K_API_KEY, etc)
+	| 'config' -- brings in couch/config.php constants (K_API_TOKEN, etc)
 	| 'request' -- the array that gets built based on internal Couch data and is used to inform the subsequent response
 	| 'response' -- the array that gets built and ultimately returned to the client
 -->
 
 
 <cms:capture into='config' is_json='1'>{
-	"api_key" : "<cms:php>if(defined('K_API_KEY')){echo(K_API_KEY);}</cms:php>"
+	"api_key" : "<cms:php>if(defined('K_API_TOKEN')){echo(K_API_TOKEN);}</cms:php>"
 }</cms:capture>
 
 

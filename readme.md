@@ -15,7 +15,7 @@ openssl rand -base64 32
 Then, add it to your `couch/config.php` file:
 ```php
 // couch/config.php
-define( 'K_API_KEY', 'Rwl+LUk3JAxnPHgvI62P/avGlfppgfU136IvG7cBKLw=' );
+define( 'K_API_TOKEN', 'Rwl+LUk3JAxnPHgvI62P/avGlfppgfU136IvG7cBKLw=' );
 ```
 
 Finally, the API uses the CouchCMS routes addon, so be sure it's activated in your `couch/addons/kfunctions.php` file.

@@ -1,0 +1,122 @@
+[
+  {
+    "title": "Welcome to the Grove",
+    "slug": "welcome-to-the-grove",
+    "summary": "<p>Welcome to the Grove, a place for stories about the natural world and the small moments that make a day memorable.</p><p>Here we share field notes, creative projects, and practical ideas for noticing more of the places around us. We hope these stories inspire a little curiosity and a reason to step outside.</p>",
+    "image": "blue-ridge-parkway.png"
+  },
+  {
+    "title": "A Morning in the Garden",
+    "slug": "a-morning-in-the-garden",
+    "summary": "<p>The garden is quietest just after sunrise. Dew rests on the leaves, the first pollinators arrive, and familiar paths look new in the soft light.</p><p>A few minutes spent observing can reveal which flowers are thriving, where the soil needs attention, and how much has changed since yesterday. There is no need to rush; the garden rewards patience.</p>",
+    "image": "flowers.jpg"
+  },
+  {
+    "title": "Notes from the Studio",
+    "slug": "notes-from-the-studio",
+    "summary": "<p>Every project begins with questions. We collect images, make rough sketches, and try ideas that may never become part of the finished work.</p><p>Those experiments are not wasted. They help us find a clearer direction and remind us that the most useful discoveries often arrive before we know what we are looking for.</p>",
+    "image": "blue-ridge-parkway.png"
+  },
+  {
+    "title": "Along the Blue Ridge",
+    "slug": "along-the-blue-ridge",
+    "summary": "<p>A winding mountain road offers a different view at every turn. Distant ridgelines fade into blue while the foreground changes with the weather and season.</p><p>We like to leave time for overlooks and short walks rather than treating the route as a race. A good journey has room for unexpected stops.</p>",
+    "image": "blue-ridge-parkway.png"
+  },
+  {
+    "title": "A Day by the Water",
+    "slug": "a-day-by-the-water",
+    "summary": "<p>The shoreline is a meeting place for wind, water, and land. Waves redraw the edge of the beach throughout the day, leaving shells and patterns in the sand.</p><p>Bring water, shade, and a bag for any litter you find. The simplest outings are often the ones that leave the strongest memories.</p>",
+    "image": "beach-landscape.jpg"
+  },
+  {
+    "title": "Boats at Rest",
+    "slug": "boats-at-rest",
+    "summary": "<p>Boats pulled up on the beach tell a story about the rhythm of a working coast. Some are ready for another trip; others wait patiently for the tide.</p><p>Their colors, weathered surfaces, and quiet arrangement make an ordinary stretch of shore feel like a scene worth remembering.</p>",
+    "image": "boats-on-beach.jpg"
+  },
+  {
+    "title": "Desert Shapes and Shadows",
+    "slug": "desert-shapes-and-shadows",
+    "summary": "<p>In the desert, light gives familiar rock formations a new character throughout the day. Shadows stretch across ridges and reveal layers shaped over a long span of time.</p><p>Travel carefully, carry more water than you think you need, and leave fragile landscapes as you found them.</p>",
+    "image": "blue-ridge-parkway.png"
+  },
+  {
+    "title": "A Closer Look at Flowers",
+    "slug": "a-closer-look-at-flowers",
+    "summary": "<p>Flowers are easy to admire from a distance, but their details reward a closer look. Petal shapes, subtle colors, and visiting insects turn a small patch into a lively scene.</p><p>Choose a spot, spend a few quiet minutes watching, and see how many different visitors appear.</p>",
+    "image": "flowers.jpg"
+  },
+  {
+    "title": "The Flamingo's Pink Palette",
+    "slug": "the-flamingos-pink-palette",
+    "summary": "<p>Flamingos are instantly recognizable, yet their graceful movements and social behavior are just as interesting as their color.</p><p>Observing wildlife is most rewarding when we give animals space and respect the places they depend on. A patient observer can learn plenty without getting close.</p>",
+    "image": "flamingo.jpg"
+  },
+  {
+    "title": "Underwater Encounters",
+    "slug": "underwater-encounters",
+    "summary": "<p>Below the surface, familiar coastal landscapes give way to a world of shifting light and movement. Dolphins are a reminder of the richness and complexity of marine life.</p><p>Responsible viewing keeps a respectful distance and lets animals continue their natural behavior without interruption.</p>",
+    "image": "dolphin-under-water.jpg"
+  },
+  {
+    "title": "Drifting with Jellyfish",
+    "slug": "drifting-with-jellyfish",
+    "summary": "<p>Jellyfish move with an almost effortless rhythm, their translucent forms catching light as they drift through the water.</p><p>They are beautiful to observe but should be treated with care, even when found on a beach. Give them space and follow local guidance.</p>",
+    "image": "jellyfish-under-water.jpg"
+  },
+  {
+    "title": "The Simple Coconut",
+    "slug": "the-simple-coconut",
+    "summary": "<p>A coconut brings to mind warm weather, shared meals, and the resourcefulness of communities that use every part of a plant.</p><p>Our favorite recipes keep the ingredients simple and let their natural flavors speak for themselves. Good food does not need to be complicated.</p>",
+    "image": "coconut.jpg"
+  },
+  {
+    "title": "Gathering Around the Fire",
+    "slug": "gathering-around-the-fire",
+    "summary": "<p>A small fire can turn an evening outdoors into a place for conversation and storytelling. As daylight fades, people naturally gather closer and take their time.</p><p>Always check local restrictions, use an appropriate fire ring, and extinguish every ember before leaving.</p>",
+    "image": "flame.jpg"
+  },
+  {
+    "title": "Finding a New Perspective",
+    "slug": "finding-a-new-perspective",
+    "summary": "<p>A familiar landscape can feel entirely different from a new vantage point. A change in elevation or a few minutes on a side path may reveal a view that was hidden before.</p><p>Exploration does not have to mean traveling far. Often it begins by paying closer attention to a place we already know.</p>",
+    "image": "blue-ridge-parkway.png"
+  },
+  {
+    "title": "Planning a Gentle Weekend",
+    "slug": "planning-a-gentle-weekend",
+    "summary": "<p>Not every weekend needs a packed itinerary. Choose one place to visit, leave room for a long lunch, and let the rest of the day unfold naturally.</p><p>A short walk, a favorite book, and a little time outside can be enough to return to the week feeling refreshed.</p>",
+    "image": "beach-landscape.jpg"
+  },
+  {
+    "title": "What the Tide Leaves Behind",
+    "slug": "what-the-tide-leaves-behind",
+    "summary": "<p>After the tide recedes, the beach becomes a record of its recent visitors. Patterns in the sand and fragments of seaweed mark the water's path.</p><p>Look closely, take photographs, and leave shells and living creatures where they belong so others can enjoy them too.</p>",
+    "image": "boats-on-beach.jpg"
+  },
+  {
+    "title": "Colors of the Desert",
+    "slug": "colors-of-the-desert",
+    "summary": "<p>Desert landscapes are often described as monochrome, but a closer look reveals warm reds, pale creams, and deep purple shadows.</p><p>Those colors change with the sun. Returning to the same place at different times can reveal a remarkable range of moods.</p>",
+    "image": "blue-ridge-parkway.png"
+  },
+  {
+    "title": "A Garden for Pollinators",
+    "slug": "a-garden-for-pollinators",
+    "summary": "<p>Even a modest garden can offer food and shelter for pollinators. A mix of locally appropriate flowering plants can support visitors across more than one season.</p><p>Observe what thrives in your conditions, avoid unnecessary pesticides, and allow a little untidiness where wildlife can find refuge.</p>",
+    "image": "flowers.jpg"
+  },
+  {
+    "title": "Moments on the Water",
+    "slug": "moments-on-the-water",
+    "summary": "<p>Time near the ocean has a way of changing our sense of scale. The horizon stretches beyond the immediate concerns of the day, while life continues beneath the surface.</p><p>Whether you are watching from shore or traveling by boat, make space to notice the water and the creatures that call it home.</p>",
+    "image": "dolphin-under-water.jpg"
+  },
+  {
+    "title": "Keeping a Field Journal",
+    "slug": "keeping-a-field-journal",
+    "summary": "<p>A field journal can be as simple as a notebook and a pencil. Record the date, the weather, and one detail that caught your attention.</p><p>Over time, those small observations become a personal record of changing seasons and places. There is no perfect format; consistency and curiosity matter more than polish.</p>",
+    "image": "blue-ridge-parkway.png"
+  }
+]

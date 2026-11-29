@@ -1,0 +1,74 @@
+:root {
+    color-scheme: light;
+    --page-bg: #f5f6ef;
+    --page-text: #18372e;
+    --muted-text: #52665c;
+    --link-color: #245d48;
+    --border-color: #ccd9cc;
+    --warning-bg: #fff1d5;
+    --warning-border: #bd8121;
+    --control-bg: #ffffff;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+        color-scheme: dark;
+        --page-bg: #14231e;
+        --page-text: #e6efe7;
+        --muted-text: #b4c8bb;
+        --link-color: #a0dbb9;
+        --border-color: #40594a;
+        --warning-bg: #49391e;
+        --warning-border: #e4b65d;
+        --control-bg: #253a30;
+    }
+}
+
+:root[data-theme="dark"] {
+    color-scheme: dark;
+    --page-bg: #14231e;
+    --page-text: #e6efe7;
+    --muted-text: #b4c8bb;
+    --link-color: #a0dbb9;
+    --border-color: #40594a;
+    --warning-bg: #49391e;
+    --warning-border: #e4b65d;
+    --control-bg: #253a30;
+}
+
+.theme-picker {
+    position: fixed;
+    top: 1rem;
+    right: 1rem;
+    z-index: 10;
+    color: var(--page-text);
+    font: 1rem/1 system-ui, sans-serif;
+}
+.theme-picker summary, .theme-picker button {
+    display: grid;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    padding: 0;
+    border: 1px solid var(--border-color);
+    border-radius: .5rem;
+    background: var(--control-bg);
+    color: inherit;
+    cursor: pointer;
+}
+.theme-picker summary { list-style: none; }
+.theme-picker summary::-webkit-details-marker { display: none; }
+.theme-picker summary:focus-visible, .theme-picker button:focus-visible {
+    outline: 2px solid var(--link-color);
+    outline-offset: 2px;
+}
+.theme-options {
+    display: none;
+    position: absolute;
+    right: 0;
+    top: 100%;
+    padding-top: .35rem;
+}
+.theme-picker:hover .theme-options, .theme-picker:focus-within .theme-options,
+.theme-picker[open] .theme-options { display: flex; gap: .35rem; }
+.theme-picker button[aria-pressed="true"] { border-color: var(--link-color); box-shadow: inset 0 0 0 1px var(--link-color); }

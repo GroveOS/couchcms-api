@@ -2,3 +2,13 @@
 .cookies/
 /demo/*
 !/demo/.gitkeep
+!/demo/sample-data/
+!/demo/setup.sh
+!/demo/index.php
+!/demo/posts.php
+!/demo/images.php
+!/demo/settings.php
+!/demo/kfunctions.php
+!/demo/docs/
+!/demo/theme.css
+!/demo/theme.js

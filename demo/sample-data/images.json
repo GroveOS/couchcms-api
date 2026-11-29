@@ -1,0 +1,32 @@
+[
+  {
+    "title": "Blue Ridge Parkway overlook",
+    "slug": "blue-ridge-parkway-overlook",
+    "gg_image": "blue-ridge-parkway.png",
+    "post_slug": "welcome-to-the-grove"
+  },
+  {
+    "title": "Flowers in bloom",
+    "slug": "flowers-in-bloom",
+    "gg_image": "flowers.jpg",
+    "post_slug": "a-morning-in-the-garden"
+  },
+  {
+    "title": "Mountain landscape",
+    "slug": "mountain-landscape",
+    "gg_image": "blue-ridge-parkway.png",
+    "post_slug": "notes-from-the-studio"
+  },
+  {
+    "title": "Boats on the beach",
+    "slug": "boats-on-the-beach",
+    "gg_image": "boats-on-beach.jpg",
+    "post_slug": "a-day-by-the-water"
+  },
+  {
+    "title": "Dolphin underwater",
+    "slug": "dolphin-underwater",
+    "gg_image": "dolphin-under-water.jpg",
+    "post_slug": "underwater-encounters"
+  }
+]

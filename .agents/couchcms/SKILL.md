@@ -28,6 +28,7 @@ CouchCMS is a tag-driven CMS for PHP templates. This file is now an index into f
 - [Clonable templates and pages](references/concepts/core/clonable-templates-and-pages.md)
 - [GroveOS conventions](references/concepts/core/groveos-conventions.md)
 - [Local admin and template registration](references/concepts/core/local-admin-and-template-registration.md)
+- [Inspecting Couch context safely](references/concepts/core/context-inspection.md)
 
 ## Advanced Concepts
 

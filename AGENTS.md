@@ -24,6 +24,8 @@ To set up from scratch:
 
 The settings logo and favicon are filenames in `demo/sample-data/images/`, copied by the setup script into `demo/couch/uploads/image/`. When seeding their fields, construct their URLs from `COUCH_URL` and that uploads path rather than using machine-specific fixture URLs.
 
+After copying or changing `demo/api.php`, refresh its cached routes by requesting the API with the super-admin session and the configured `K_API_TOKEN` in the `X-Couch-API-Token` header. Keep the token and cookie jar local. The experimental API routes use the `v0.9-beta/` prefix.
+
 This admin-form approach is temporary: once the API supports reliable reads and writes, prefer the API for seeding. Never put credentials, tokens, cookies, or `demo/couch/config.php` in tracked files. Human validation remains necessary.
 
 For demo clonable templates, include `<cms:config_list_view exclude='default' searchable='1' />` and a `<cms:config_form_view>` containing `<cms:field 'k_page_name' label='Slug' group='_advanced_settings_' order='99' />`. After registering a new clonable template, inspect its automatically created page and, if it is still a disposable default page, set its slug to `default` and its status to unpublished. The list exclusion only hides that slug in the admin list; unpublishing is needed to keep it out of normal published results. Do not rename or unpublish an existing page containing user content.

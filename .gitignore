@@ -1,5 +1,7 @@
 .env
 .cookies/
+/notes/
+/tests/
 /demo/*
 !/demo/.gitkeep
 !/demo/sample-data/

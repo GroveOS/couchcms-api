@@ -1,12 +1,12 @@
-# CouchCMS API
-A simple API for CouchCMS -- currently in beta, but ready for testing. The API accepts form-urlencoded GET and POST requests, and returns JSON responses. The API is currently in beta, so we're still working on the documentation. Please try it out and reach out with any questions or suggestions to support@groveos.com.
+# CouchCMS API v0.9-beta
+A development API for CouchCMS. It accepts token-authenticated JSON POST requests and returns JSON responses; form-encoded POSTs are also supported. The API is under development and is not ready for untrusted users or production traffic.
 
 
 - - -
 
 
 ## Setup
-First, you'll need to create a random string to serve as your API key for your project and add it to your `couch/config.php` file. Many password managers and online services can do this for you, or you can use the following command in your terminal to generate one:
+First, you'll need to create a random string to serve as your API token for your project and add it to your `couch/config.php` file. Many password managers and online services can do this for you, or you can use the following command in your terminal to generate one:
 ```sh
 # generate a random string
 openssl rand -base64 32
@@ -15,176 +15,71 @@ openssl rand -base64 32
 Then, add it to your `couch/config.php` file:
 ```php
 // couch/config.php
-define( 'K_API_TOKEN', 'Rwl+LUk3JAxnPHgvI62P/avGlfppgfU136IvG7cBKLw=' );
+define( 'K_API_TOKEN', 'replace-with-a-unique-random-secret' );
 ```
 
-Finally, the API uses the CouchCMS routes addon, so be sure it's activated in your `couch/addons/kfunctions.php` file.
+Finally, the API uses the CouchCMS Routes and Data-bound Forms addons, so make sure they are available and activated in the site's `kfunctions.php`.
 ```php
 // couch/addons/kfunctions.php
 require_once( K_COUCH_DIR.'addons/routes/routes.php' );
+require_once( K_COUCH_DIR.'addons/data-bound-form/data-bound-form.php' );
 ```
+
+Place `api.php` in the site root. To register or update its Couch route cache, request it with both an authenticated super-admin session and the `X-Couch-API-Token` header. Use the new `v0.9-beta/` paths; earlier `v0/` paths are not supported by this release.
 
 
 - - -
 
 
 ## Usage
-Two use cases:
-1. via web browser (via logged-in admin authentication)
-2. via command line tool or remote server (via API authentication)
+All API reads and writes require an API token in the `X-Couch-API-Token` header. A Couch admin session alone does not authenticate API requests.
 
-**IMP.** The API key gives anyone who has it access to your CouchCMS project data. Do not expose your API key to the public (such as in client-facing javascript).
+**IMP.** The API token gives anyone who has it access to your CouchCMS project data. Do not expose your API token to the public (such as in client-facing javascript). Send it over HTTPS in the `X-Couch-API-Token` header and avoid logging that header. JSON bodies must be objects no larger than 1 MiB.
+
+Writes currently accept text, textarea, richtext, radio, checkbox, dropdown, datetime, experimental relation and external image URL fields, and limited repeatable fields; other field types are rejected pending support. Image URLs are stored without fetching by default. An opt-in `image_imports` request can copy one image from an HTTPS host listed in pipe-separated `K_API_IMAGE_FETCH_HOSTS` into the local image uploads directory; see the demo docs for limits and failure handling. External URLs cannot produce Couch thumbnails. Direct local image assignment and replacing existing local uploads remain blocked. Relation values use page IDs as strings or arrays of strings (maximum 100), with empty string or array to clear; preflight and persistence are not atomic. Repeatables containing only text and textarea cells accept an ordered JSON array; each row must include every cell as a string. The array replaces the region, `[]` clears it, and omission leaves it unchanged. Limit: 100 rows and 64 KiB per region. The API is under security review; do not expose it to untrusted users or production traffic.
+
+The intended authorization baseline is a Couch administrator. Template discovery excludes hidden templates and templates above administrator access level; ID requests and list candidates are checked against Couch's inherited page/folder access level. Each list request scans at most 1,000 candidate IDs. When `hasMore` is true, use `nextOffset` as the next offset, including after an empty page; a full scan can conservatively cause one extra request. Exact total counts are not returned. Stable ordering under ties and field/action permissions are not yet fully established. Token authentication does not create a Couch admin user. Do not rely on the API as a complete admin-permission boundary.
+
+Deleting a page with drafts is rejected. Gallery record deletion is temporarily blocked because Couch can unlink associated files; shared-asset safety and concurrent draft creation still require review.
+
+For reverse-relation fields, delete requests default to keeping related records. A caller can specify a JSON property such as `"reverse_relations":{"gallery":"keep"}`; Couch may remove the links to the deleted parent. The `delete` policy is recognized but rejected with HTTP 409 until safe cascading deletion is implemented. Invalid policies are rejected.
 
 
 - - -
 
 
-## Seven Enpoints:
-- **v0/index/** (API documentation)
-- **v0/{:template}/** (list)
-- **v0/{:template}/doc/** (template documentation)
-- **v0/{:template}/create/** (create)
-- **v0/{:template}/&id={:id}** (single record)
-- **v0/{:template}/edit/&id={:id}** (edit record)
-- **v0/{:template}/delete/&id={:id}** (delete record)
+## API routes
+- **v0.9-beta/index/** (API overview)
+- **v0.9-beta/templates/** (discover templates)
+- **v0.9-beta/{:template}/** (list)
+- **v0.9-beta/{:template}/doc/** (template documentation)
+- **v0.9-beta/{:template}/create/** (create)
+- **v0.9-beta/{:template}/&id={:id}** (single record)
+- **v0.9-beta/{:template}/edit/&id={:id}** (edit record)
+- **v0.9-beta/{:template}/delete/&id={:id}** (delete record)
 
 
 - - -
 
 
 ## Examples
-More detailed documentation is coming, but here's a collection of examples to learn by osmosis in the meantime. *Note*: for now, all API requests require authentication (either as logged-in admin or with api_key POST value), but we're working on adding a way to expose certain templates and records publicly, via your own custom configuration.
+See the demo documentation for a walkthrough. Reads and writes require the `X-Couch-API-Token` header.
 
 
 ### via Command Line
-To keep the command line clean, we're piping results to the command line tool 'jq' for nice JSON formatting, and we're using '-s' to silence commanline output during the request itself.
+Set the token privately in your shell. `jq` formats the response.
 
 ```bash
-!#/bin/bash
-
-base_url=my-site.com/api.php?q=v0
-api_key=Rwl+LUk3JAxnPHgvI62P/avGlfppgfU136IvG7cBKLw=
-
-####
-### GET requests
-#####
-
-# list people
-curl -s -d api_key=$api_key "$base_url/people/" | jq
-
-# list people with a name of John
-curl -s -d api_key=$api_key "$base_url/people/&where=name.eq.John" | jq
-
-# list people with a name of John, but only return their name and id
-curl -s -d api_key=$api_key "$base_url/people/&where=name.eq.John&fields=name,id" | jq
-
-# list people with a name of John, but only return their name and id, and limit to 1 result
-curl -s -d api_key=$api_key "$base_url/people/&where=name.eq.John&fields=name,id&limit=1" | jq
-
-
-####
-### POST requests
-#####
-
-# create a new person
-curl -s -d api_key=$api_key -d name=John "$base_url/people/create/" | jq
-
-# edit a person
-curl -s -d api_key=$api_key -d name=James "$base_url/people/edit/&id=1" | jq
-
-# delete a person
-curl -s -d api_key=$api_key "$base_url/people/delete/&id=1" | jq
+API_URL="https://your-site.example/api.php"
+# Set API_TOKEN privately before running this example.
+curl -sS "$API_URL?q=v0.9-beta/templates/" \
+  -H "X-Couch-API-Token: $API_TOKEN" \
+  | jq
 ```
 
 
-### via HTML + javascript
-As a logged in user, we can send regular HTML form requests to the API. Just make sure you're logged in as an admin.
+Never embed the API token in browser code; make authenticated requests from a trusted server-side client.
 
+## Local development
 
-#### Vanilla JS
-```html
-<form id="myForm">
-  <!-- Form fields here -->
-  <input type="text" name="name" id="name">
-  <input type="submit" value="Submit">
-</form>
-
-<script>
-  const form = document.getElementById('myForm');
-  form.addEventListener('submit', function(event) {
-	event.preventDefault();
-	fetch('my-site.com/api.php?q=v0/people/create/', {
-	  method: 'POST',
-	  body: new FormData(event.target)
-	})
-	.then(response => response.json())
-	.then(data => {
-		console.log(data);
-		// do something with the response data
-	})
-  });
-</script>
-```
-
-
-#### AlpineJS
-```html
-<div x-data="myForm()">
-  <form x-on:submit.prevent="submitForm">
-	<input type="text" name="name" id="name" x-model="name">
-	<input type="submit" value="Submit">
-  </form>
-</div>
-
-<script>
-	function myForm() {
-	  return {
-		name: '',
-		submitForm() {
-		  fetch('my-site.com/api.php?q=v0/people/create/', {
-			method: 'POST',
-			body: new FormData(event.target)
-		  })
-		  .then(response => response.json())
-		  .then(data => {
-		  	console.log(data);
-			// do something with the response data
-		  })
-		}
-	  }
-	}
-</script>
-```
-
-
-#### jQuery
-```html
-<form id="myForm">
-  <!-- Form fields here -->
-  <input type="text" name="name" id="name">
-  <input type="submit" value="Submit">
-</form>
-
-<script>
-  $('#myForm').submit(function(event) {
-	event.preventDefault();
-	$.ajax({
-	  url: 'my-site.com/api.php?q=v0/people/create/',
-	  method: 'POST',
-	  data: $(this).serialize(),
-	  success: function(data) {
-	  	console.log(data);
-		// do something with the response data
-	  }
-	});
-  });
-</script>
-
-```
-
-
-- - -
-
-
-## More to come
-More documentation to come, but that should get you started! Any questions, please reach out at support@groveos.com.
+See [AGENTS.md](AGENTS.md) for the local CouchCMS demo and template registration workflow. `dev/upload.sh` is an optional development helper for uploading a local image to DigitalOcean Spaces using credentials in an ignored `.env`. It creates public-readable objects; use unique paths and never commit credentials.

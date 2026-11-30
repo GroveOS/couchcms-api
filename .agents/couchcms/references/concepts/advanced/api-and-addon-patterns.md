@@ -18,7 +18,13 @@ For an edit, the code first enters a `<cms:pages>` loop to obtain existing syste
 
 The API recognizes a `db_fields` type of `__mosaic`. It treats the field's `schema` as PHP-serialized data, base64-decodes values within it, uses each decoded tile's `tpl_name` to query tile field definitions, and renders page values with `<cms:show_mosaic field.name>`. Within that loop it reads `k_tile_name`, `k_tile_label`, and tile field values.
 
-This describes what this file assumes about a Mosaic addon and its stored schema, not a documented stable storage format or a portable write interface. Check the installed addon/version and prefer its public interfaces. Never unserialize untrusted input; even database-stored serialized data needs an appropriate trust boundary. The current API HTML-encodes richtext inside Mosaic rows but does not apply the same transformation to ordinary fields, so consumers should not assume uniform representation.
+This describes what this file assumes about a Mosaic addon and its stored schema, not a documented stable storage format or a portable write interface. Check the installed addon/version and prefer its public interfaces. Never unserialize untrusted input; even database-stored serialized data needs an appropriate trust boundary. The API no longer selectively HTML-encodes richtext inside mosaic rows, but consumers should still validate content representation and sanitize HTML at the rendering boundary.
+
+## Relations and shared assets
+
+`cms:related_pages` traverses a relation field on the current page; `cms:reverse_related_pages` finds pages in a specified source template and relation field that point at the current page. For the demo, `images.php` has a `post` relation pointing to `posts.php`, while the post's `gallery` reverse relation exposes those image records. Relation traversal does not discover every use of an image file: direct image URLs, rich text, repeatables, mosaics, addon data, and external systems may refer to the same file without a Couch relation. Permission-filter and bound any reference report; do not present it as proof that an asset is unused.
+
+In the locally installed Couch version, deleting a gallery page can unlink local `gg_image` and associated thumbnail files after the database commit without checking for other file references. The installed `db_delete` has no keep-files option. Verify the actual version and addon behavior before designing record-only gallery deletion; do not casually use the draft-delete flag or bypass Couch lifecycle hooks.
 
 ## JSON, context, and loop boundaries
 
@@ -31,4 +37,4 @@ This describes what this file assumes about a Mosaic addon and its stored schema
 
 The Routes addon is used with `routable='1'`, `<cms:match_route>`, and `COUCH::invoke(K_IGNORE_CONTEXT)`; see [custom routes](custom-routes.md). The API also parses the human-readable output of `<cms:dump_routes />` back into an array. That is an observed workaround, not a documented structured routes API: formatting changes or missing route data could break it. Check addon source for a supported structured interface before relying on the dump.
 
-The current authorization filter accepts a Couch user with `k_user_access_level` at least `7`, or compares a request `api_key` with the custom `K_API_TOKEN` constant. These are this API's choices, not proof that all operations enforce Couch's normal per-template or per-page permissions. Request parameters can appear in logs and URLs, so do not treat this pattern as a recommended secret transport.
+The current authentication filter compares the `X-Couch-API-Token` header with `K_API_TOKEN` for reads and writes. This is not proof that all operations enforce Couch's normal per-template or per-page permissions. Keep tokens out of URLs and logs.

@@ -44,9 +44,11 @@
         .feature-highlight > :last-child { margin-bottom: 0; }
         .feature-label { margin: 0; color: #765a9a; font-size: .8rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
         @media (prefers-color-scheme: dark) {
+            :root:not([data-theme="light"]) :not(pre) > code { background: #30283d; color: #dcccf0; }
             :root:not([data-theme="light"]) .feature-highlight { border-color: #64577a; background: rgba(163, 130, 205, .07); }
             :root:not([data-theme="light"]) .feature-label { color: #d4bdf0; }
         }
+        :root[data-theme="dark"] :not(pre) > code { background: #30283d; color: #dcccf0; }
         :root[data-theme="dark"] .feature-highlight { border-color: #64577a; background: rgba(163, 130, 205, .07); }
         :root[data-theme="dark"] .feature-label { color: #d4bdf0; }
     </style>

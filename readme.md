@@ -1,85 +1,143 @@
-# CouchCMS API v1-alpha
-A development API for CouchCMS. It accepts token-authenticated JSON POST requests and returns JSON responses; form-encoded POSTs are also supported. The API is under development and is not ready for untrusted users or production traffic.
+# CouchCMS API · v1-alpha
 
+Your CouchCMS content has places to go! This repository provides a reusable PHP API template for discovering registered CouchCMS templates and reading or managing their records over HTTP. It uses Couch's Routes and Data-bound Forms addons, accepts JSON for writes, and returns JSON responses.
 
-- - -
+The API is designed to work across templates rather than requiring a custom endpoint for each content type. The included [`demo/`](demo/) supplies example posts, gallery records, settings, and a [full walkthrough](demo/docs/index.php).
 
+> **Experimental development software:** Authentication, permissions, error handling, addon compatibility, and file safety are still under review. Back up your data, use a disposable development site, and do **not** expose this API to untrusted users or production traffic.
 
-## Setup
-First, you'll need to create a random string to serve as your API token for your project and add it to your `couch/config.php` file. Many password managers and online services can do this for you, or you can use the following command in your terminal to generate one:
-```sh
-# generate a random string
-openssl rand -base64 32
-```
+## Get your API ready
 
-Then, add it to your `couch/config.php` file:
-```php
-// couch/config.php
-define( 'K_API_TOKEN', 'replace-with-a-unique-random-secret' );
-```
+1. Place [`api.php`](api.php) in your CouchCMS site's root.
+2. Enable the Routes and Data-bound Forms addons in the site's `kfunctions.php`:
 
-Finally, the API uses the CouchCMS Routes and Data-bound Forms addons, so make sure they are available and activated in the site's `kfunctions.php`.
-```php
-// couch/addons/kfunctions.php
-require_once( K_COUCH_DIR.'addons/routes/routes.php' );
-require_once( K_COUCH_DIR.'addons/data-bound-form/data-bound-form.php' );
-```
+   ```php
+   require_once( K_COUCH_DIR.'addons/routes/routes.php' );
+   require_once( K_COUCH_DIR.'addons/data-bound-form/data-bound-form.php' );
+   ```
 
-Place `api.php` in the site root. To register or update its Couch route cache, request it with both an authenticated super-admin session and the `X-Couch-API-Token` header. Use the `v1-alpha/` paths.
+3. Generate a unique secret (for example, with `openssl rand -base64 32`) and set it in `couch/config.php`:
 
+   ```php
+   define( 'K_API_TOKEN', 'replace-with-your-unique-random-secret' );
+   ```
 
-- - -
+4. Register the API template and its cached routes by requesting `api.php` with **both** an authenticated Couch super-admin session and the `X-Couch-API-Token` header. Repeat this route-cache refresh after changing the API template.
 
+For the local demo setup and admin registration workflow, see [AGENTS.md](AGENTS.md). Enable the addons needed by the site's fields, too—for example, the demo uses relation, repeatable, and mosaic fields.
 
-## Usage
-All API reads and writes require an API token in the `X-Couch-API-Token` header. A Couch admin session alone does not authenticate API requests.
+## Let's make a request!
 
-**IMP.** The API token gives anyone who has it access to your CouchCMS project data. Do not expose your API token to the public (such as in client-facing javascript). Send it over HTTPS in the `X-Couch-API-Token` header and avoid logging that header. JSON bodies must be objects no larger than 1 MiB.
-
-Writes currently accept text, textarea, richtext, radio, checkbox, dropdown, datetime, experimental relation and external image URL fields, and limited repeatable fields; other field types are rejected pending support. Image URLs are stored without fetching by default. An opt-in `image_imports` request can copy one image from an HTTPS host listed in pipe-separated `K_API_IMAGE_FETCH_HOSTS` into the local image uploads directory; see the demo docs for limits and failure handling. External URLs cannot produce Couch thumbnails. Direct local image assignment and replacing existing local uploads remain blocked. Relation values use page IDs as strings or arrays of strings (maximum 100), with empty string or array to clear; preflight and persistence are not atomic. Repeatables containing only text and textarea cells accept an ordered JSON array; each row must include every cell as a string. The array replaces the region, `[]` clears it, and omission leaves it unchanged. Limit: 100 rows and 64 KiB per region. The API is under security review; do not expose it to untrusted users or production traffic.
-
-The intended authorization baseline is a Couch administrator. Template discovery excludes hidden templates and templates above administrator access level; ID requests and list candidates are checked against Couch's inherited page/folder access level. Each list request scans at most 1,000 candidate IDs. When `hasMore` is true, use `nextOffset` as the next offset, including after an empty page; a full scan can conservatively cause one extra request. Exact total counts are not returned. Stable ordering under ties and field/action permissions are not yet fully established. Token authentication does not create a Couch admin user. Do not rely on the API as a complete admin-permission boundary.
-
-Deleting a page with drafts is rejected. Gallery record deletion is temporarily blocked because Couch can unlink associated files; shared-asset safety and concurrent draft creation still require review.
-
-For reverse-relation fields, delete requests default to keeping related records. A caller can specify a JSON property such as `"reverse_relations":{"gallery":"keep"}`; Couch may remove the links to the deleted parent. The `delete` policy is recognized but rejected with HTTP 409 until safe cascading deletion is implemented. Invalid policies are rejected.
-
-
-- - -
-
-
-## API routes
-- **v1-alpha/index/** (API overview)
-- **v1-alpha/templates/** (discover templates)
-- **v1-alpha/{:template}/** (list)
-- **v1-alpha/{:template}/doc/** (template documentation)
-- **v1-alpha/{:template}/create/** (create)
-- **v1-alpha/{:template}/&id={:id}** (single record)
-- **v1-alpha/{:template}/edit/&id={:id}** (edit record)
-- **v1-alpha/{:template}/delete/&id={:id}** (delete record)
-
-
-- - -
-
-
-## Examples
-See the demo documentation for a walkthrough. Reads and writes require the `X-Couch-API-Token` header.
-
-
-### via Command Line
-Set the token privately in your shell. `jq` formats the response.
+In a trusted terminal, set your site's API URL and enter its token when prompted. Your typing won't be displayed. The examples use `curl` and [`jq`](https://jqlang.org/download/) for readable JSON.
 
 ```bash
 API_URL="https://your-site.example/api.php"
-# Set API_TOKEN privately before running this example.
+printf 'API token: ' >&2
+read -rs API_TOKEN
+printf '\n' >&2
+```
+
+Send the token in the `X-Couch-API-Token` header on **every** request, including reads. Use HTTPS, avoid logging the header, and never embed the token in browser code or commit it. A Couch admin session alone does not authenticate API requests.
+
+### Meet your templates
+
+A Couch *template* describes a kind of content; a *page* is a record of that kind. Ask the API what registered templates it can see:
+
+```bash
 curl -sS "$API_URL?q=v1-alpha/templates/" \
   -H "X-Couch-API-Token: $API_TOKEN" \
+  | jq '[.data[] | {name, title, is_clonable, is_gallery}]'
+```
+
+Example output, shortened for the demo:
+
+```json
+[
+  {"name": "posts.php", "title": "Posts", "is_clonable": "1", "is_gallery": "0"},
+  {"name": "images.php", "title": "Images", "is_clonable": "1", "is_gallery": "1"}
+]
+```
+
+There they are! Use the filename without `.php` as the route name. To see a template's fields and experimental capabilities, request `v1-alpha/posts/doc/`, replacing `posts` with your template's route.
+
+### Fetch! Good API.
+
+Let's bring back up to two posts:
+
+```bash
+curl -sS "$API_URL?q=v1-alpha/posts/&limit=2" \
+  -H "X-Couch-API-Token: $API_TOKEN" \
+  | jq '{data, hasMore, nextOffset}'
+```
+
+Example output (record fields shortened):
+
+```json
+{
+  "data": [
+    {
+      "id": "123",
+      "k_page_title": "Hello!",
+      "fields": {"summary": "<p>Welcome to our site.</p>"}
+    }
+  ],
+  "hasMore": false,
+  "nextOffset": null
+}
+```
+
+If `hasMore` is true, pass the returned `nextOffset` as the next request's `offset`. Don't simply add the limit: inaccessible candidates can be skipped. Results and examples vary by site.
+
+### Make something!
+
+On a **disposable development site**, choose a unique slug and create a post:
+
+```bash
+curl -sS "$API_URL?q=v1-alpha/posts/create/" \
+  -H "X-Couch-API-Token: $API_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"k_page_title":"My API experiment","k_page_name":"my-api-experiment","summary":"<p>Hello from the API!</p>"}' \
   | jq
 ```
 
+Copy the returned `data.id` into `POST_ID`, then give the summary a little makeover:
 
-Never embed the API token in browser code; make authenticated requests from a trusted server-side client.
+```bash
+POST_ID=123  # Replace with the disposable post's actual data.id.
+curl -sS "$API_URL?q=v1-alpha/posts/edit/&id=$POST_ID" \
+  -H "X-Couch-API-Token: $API_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"summary":"<p>Now with an update.</p>"}' \
+  | jq '.data.fields.summary'
+```
 
-## Local development
+Omitted custom fields stay unchanged. To delete the disposable post afterward, double-check its ID and POST `{}` to `v1-alpha/posts/delete/&id=...`. **Deletion is permanent.** Related records default to `keep`, but Couch can remove their links to the deleted parent.
 
-See [AGENTS.md](AGENTS.md) for the local CouchCMS demo and template registration workflow. `dev/upload.sh` is an optional development helper for uploading a local image to DigitalOcean Spaces using credentials in an ignored `.env`. It creates public-readable objects; use unique paths and never commit credentials.
+### A little extra magic: image imports
+
+By default, an image field stores an external HTTP(S) URL without fetching it. Couch cannot generate its local thumbnails from that external URL. To try copying an image into Couch uploads instead, first have a site administrator configure exact allowed HTTPS hostnames in `couch/config.php`:
+
+```php
+define( 'K_API_IMAGE_FETCH_HOSTS', 'images.example.com|assets.example.org' );
+```
+
+Set `POST_ID` to a disposable post whose image field does not contain a local upload. Replace the example URL with an HTTPS URL from an allowed host, then run:
+
+```bash
+curl -sS "$API_URL?q=v1-alpha/posts/edit/&id=$POST_ID" \
+  -H "X-Couch-API-Token: $API_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"image":"https://images.example.com/photo.jpg","image_imports":{"image":"posts/2026"}}' \
+  | jq '{image: .data.fields.image, imageImport}'
+```
+
+The `image_imports` directory is relative to `uploads/image/`; the API creates directories as needed and chooses a unique filename. Imports are experimental: one image per request, HTTPS on port 443, an exact allowlisted host resolving to public IPv4 addresses, no redirects, and supported JPEG/PNG/GIF/WebP files within the documented size limits. Couch may resize the copy. If saving fails after persistence starts, a copied file may remain; inspect the response, record, and file before cleanup.
+
+## Important guardrails
+
+- The token does **not** create a Couch admin identity, and the API's intended administrator-level permission boundary is incomplete. Do not assume it enforces every Couch permission.
+- Relation writes and limited text/textarea repeatable writes are experimental. Repeatable arrays replace the entire region; `[]` clears it. Mosaic writes, file-byte uploads, and direct local image assignment are unsupported.
+- Pages with drafts cannot be deleted through the API. Gallery record deletion and cascading reverse-relation deletion are blocked. A related-record snapshot is incomplete and cannot prove that a file is safe to delete.
+- JSON request bodies must be objects no larger than 1 MiB. Couch or addon failures can still bypass the JSON error format or leave partial effects.
+
+For the full set of routes, examples, limits, and safety notes, visit the [demo documentation](demo/docs/index.php). To explore the demo locally, follow [AGENTS.md](AGENTS.md). The optional [`dev/upload.sh`](dev/upload.sh) helper uploads local images to DigitalOcean Spaces using ignored `.env` credentials; its objects are public-readable, so use unique paths and never commit credentials.

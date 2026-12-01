@@ -121,7 +121,7 @@ By default, an image field stores an external HTTP(S) URL without fetching it. C
 define( 'K_API_IMAGE_FETCH_HOSTS', 'images.example.com|assets.example.org' );
 ```
 
-Set `POST_ID` to a disposable post whose image field does not contain a local upload. Replace the example URL with an HTTPS URL from an allowed host, then run:
+Set `POST_ID` to a disposable post. Replace the example URL with an HTTPS URL from an allowed host, then run:
 
 ```bash
 curl -sS "$API_URL?q=v1-alpha/posts/edit/&id=$POST_ID" \
@@ -133,10 +133,14 @@ curl -sS "$API_URL?q=v1-alpha/posts/edit/&id=$POST_ID" \
 
 The `image_imports` directory is relative to `uploads/image/`; the API creates directories as needed and chooses a unique filename. Imports are experimental: one image per request, HTTPS on port 443, an exact allowlisted host resolving to public IPv4 addresses, no redirects, and supported JPEG/PNG/GIF/WebP files within the documented size limits. Couch may resize the copy. If saving fails after persistence starts, a copied file may remain; inspect the response, record, and file before cleanup.
 
+To import without saving a record, POST `{"url":"https://images.example.com/photo.jpg","directory":"posts/2026"}` to `v1-alpha/import/image/`. Save the returned `data.url` and use it in a later image field or mosaic build. Local image URLs must point to readable images under the site's uploads directory. The API does not copy a local file when assigning it: **Couch may resize it in place**, affecting other fields that reference it.
+
 ## Important guardrails
 
 - The token does **not** create a Couch admin identity, and the API's intended administrator-level permission boundary is incomplete. Do not assume it enforces every Couch permission.
-- Relation writes and limited text/textarea repeatable writes are experimental. Repeatable arrays replace the entire region; `[]` clears it. Mosaic writes, file-byte uploads, and direct local image assignment are unsupported.
+- Regular `file` fields have experimental URL assignment, including in mosaics. `POST v1-alpha/import/file/` uses a separate `K_API_FILE_FETCH_HOSTS` allowlist and a limited set of extensions and MIME types. Referencing or importing into `uploads/file/secure/` does not itself guarantee protection; the web server must enforce the directory's access rules.
+- Multipart uploads to Couch `securefile` fields are experimental. The addon stores attachments separately from `uploads/file/secure/`; the local demo server served a test attachment's physical URL without authentication. Verify your web-server configuration before treating attachments as confidential. Attachment clearing and download links are not yet provided.
+- Relation writes, limited text/textarea repeatable writes, and mosaic writes for supported text and image tiles are experimental. A mosaic `build` can create and position multiple tiles when creating or editing a parent; nested mosaics and imports within the build are not supported. Import images one at a time beforehand and use their local URLs in the build. Removing a tile can lead Couch to delete its content; unused image cleanup is not handled. Repeatable arrays replace the entire region; `[]` clears it. Attaching existing mosaic tiles, sharing, and file-byte uploads are unsupported.
 - Pages with drafts cannot be deleted through the API. Gallery record deletion and cascading reverse-relation deletion are blocked. A related-record snapshot is incomplete and cannot prove that a file is safe to delete.
 - JSON request bodies must be objects no larger than 1 MiB. Couch or addon failures can still bypass the JSON error format or leave partial effects.
 

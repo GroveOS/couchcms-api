@@ -1,4 +1,64 @@
-<?php require_once('couch/cms.php');?>
+<?php
+require_once('couch/cms.php');
+
+// Decode only the scalar, base64-encoded tile schema used by the installed addon.
+function couch_api_decode_mosaic_schema($raw) {
+	if (!is_string($raw) || strlen($raw) > 1048576) return false;
+	$schema = @unserialize($raw, array('allowed_classes' => false));
+	if (!is_array($schema) || count($schema) > 1000) return false;
+	$decoded = array();
+	foreach ($schema as $key => $tile) {
+		if (!is_string($key) || $key === '' || !is_array($tile) || count($tile) > 32) return false;
+		$decoded[$key] = array();
+		foreach ($tile as $name => $value) {
+			if (!is_string($name) || !is_string($value)) return false;
+			$value = base64_decode($value, true);
+			if ($value === false) return false;
+			$decoded[$key][$name] = $value;
+		}
+		if (!isset($decoded[$key]['name'], $decoded[$key]['tpl_name'], $decoded[$key]['tpl_id'])
+			|| $decoded[$key]['name'] !== $key
+			|| !preg_match('/^[A-Za-z0-9_-]+$/D', $decoded[$key]['tpl_name'])
+			|| !preg_match('/^[1-9][0-9]*$/D', $decoded[$key]['tpl_id'])) return false;
+	}
+	return $decoded;
+}
+
+// Share URL and local-upload path checks without treating files as images.
+function couch_api_file_value_error($value, $kind) {
+	global $Config;
+	$local_prefix = $Config['k_append_url'].$Config['UserFilesPath'].$kind.'/';
+	if ($value !== '') {
+		$url = filter_var($value, FILTER_VALIDATE_URL);
+		$parts = $url ? parse_url($url) : false;
+		if (!$parts || !isset($parts['scheme'], $parts['host']) || !in_array(strtolower($parts['scheme']), array('http', 'https'), true) || isset($parts['user']) || isset($parts['pass']) || preg_match('/[\x00-\x20\x7f]/', $value)) {
+			return 'File fields require an absolute HTTP or HTTPS URL, or an empty string.';
+		}
+		if (strpos($value, $local_prefix) === 0) {
+			$relative = substr($value, strlen($local_prefix));
+			if ($relative === '' || strpbrk($relative, '?#\\') !== false || preg_match('/%(?![0-9a-fA-F]{2})/', $relative)) return 'Invalid local file path.';
+			$decoded = rawurldecode($relative);
+			$root = realpath($Config['UserFilesAbsolutePath'].$kind);
+			if (!$root || strpos($decoded, "\0") !== false || preg_match('/[\x00-\x1f\x7f\\\\]/', $decoded)) return 'Invalid local file path.';
+			$parts = explode('/', $decoded);
+			$path = $root;
+			foreach ($parts as $part) {
+				if ($part === '' || $part === '.' || $part === '..') return 'Invalid local file path.';
+				$path .= DIRECTORY_SEPARATOR.$part;
+				if (is_link($path)) return 'Local file paths cannot contain symlinks.';
+			}
+			$resolved = realpath($path);
+			if (!$resolved || strpos($resolved, $root.DIRECTORY_SEPARATOR) !== 0 || !is_file($resolved) || !is_readable($resolved)) return 'Local file must be readable within its uploads directory.';
+			if ($kind === 'image' && !@getimagesize($resolved)) return 'Local image must be a readable image within uploads/image/.';
+		}
+	}
+	return '';
+}
+
+function couch_api_image_value_error($value, $existing, $local_prefix) {
+	return couch_api_file_value_error($value, 'image');
+}
+?>
 
 <cms:content_type 'application/json' />
 
@@ -54,7 +114,7 @@
 		}
 		$CTX->set('api_relation_readback_failed', $mismatch ? '1' : '0', 'global');
 		$import = $CTX->get('api_image_import');
-		$image_mismatch = is_array($import) && (!isset($record['fields'][$import['field']]) || $record['fields'][$import['field']] !== $import['url']);
+		$image_mismatch = is_array($import) && !$CTX->get('api_tile_image_import') && (!isset($record['fields'][$import['field']]) || $record['fields'][$import['field']] !== $import['url']);
 		$CTX->set('api_import_readback_failed', $image_mismatch ? '1' : '0', 'global');
 	</cms:php>
 	<cms:if api_relation_readback_failed='1'>
@@ -64,6 +124,134 @@
 	<cms:if api_import_readback_failed='1'>
 		<cms:php>http_response_code(409);</cms:php>
 		<cms:call 'api-abort' message='The saved image did not match the imported file; changes may have been applied. Read the record before retrying.' />
+	</cms:if>
+</cms:func>
+
+<!-- Verify the requested mosaic order after Couch has persisted the parent. -->
+<cms:func 'api-verify-mosaic-order'>
+	<cms:php>
+		global $CTX;
+		$fields = (array)$CTX->get('request.api.template.fields');
+		$posted = $CTX->get('request.resource.postings');
+		$record = $CTX->get('api_record');
+		$mismatch = false;
+		foreach ($fields as $field) {
+			if (!isset($field['name'], $field['type']) || $field['type'] !== '__mosaic' || !is_array($posted) || !array_key_exists($field['name'], $posted)) continue;
+			$name = $field['name'];
+			if (!isset($record['fields'][$name]['rows']) || !is_array($record['fields'][$name]['rows'])) { $mismatch = true; break; }
+			$expected = array();
+			foreach ($posted[$name] as $row) $expected[] = (string)$row['pid'];
+			$actual = array();
+			foreach ($record['fields'][$name]['rows'] as $row) {
+				if (!is_array($row) || !isset($row['id'])) { $mismatch = true; break; }
+				$actual[] = (string)$row['id'];
+			}
+			if ($expected !== $actual) $mismatch = true;
+			if ($mismatch) break;
+		}
+		$CTX->set('api_mosaic_order_mismatch', $mismatch ? '1' : '0', 'global');
+	</cms:php>
+	<cms:if api_mosaic_order_mismatch='1'>
+		<cms:php>http_response_code(409);</cms:php>
+		<cms:call 'api-abort' message='The saved mosaic order did not match the request; changes may have been applied. Read the record before retrying.' />
+	</cms:if>
+</cms:func>
+
+<!-- Build tile pages after the parent exists, then attach successful tiles in order. -->
+<cms:func 'api-build-mosaic'>
+	<cms:php>
+		global $CTX;
+		$build = $CTX->get('api_mosaic_build');
+		$GLOBALS['api_mosaic_build_result'] = array('parentId'=>(string)$CTX->get('api_build_parent_id'), 'field'=>$build['field'], 'created'=>array(), 'failures'=>array(), 'attached'=>false);
+		$GLOBALS['api_mosaic_build_expected'] = array();
+		$CTX->set('api_build_failed', '0', 'global');
+	</cms:php>
+	<cms:each api_mosaic_build.tiles as='build_tile'>
+		<cms:php>
+			global $CTX, $FUNCS;
+			$tile = $CTX->get('build_tile');
+			$tpl_id = (int)$tile['template_id'];
+			$GLOBALS['api_build_listener'] = function(&$insert, &$page) use ($tpl_id) {
+				if ((int)$page->tpl_id === $tpl_id) {
+					$insert['ref_count'] = 0;
+					$insert['status'] = K_MOSAIC_STATUS_ORPHAN;
+				}
+			};
+			$FUNCS->add_event_listener('alter_create_insert', $GLOBALS['api_build_listener']);
+			$CTX->set('api_build_title', 'api-tile-'.bin2hex(random_bytes(12)), 'global');
+		</cms:php>
+		<cms:db_persist _masterpage=build_tile.template _mode='create' _fields=build_tile.fields k_page_title=api_build_title k_page_name=api_build_title>
+			<cms:if k_success>
+				<cms:php>
+					global $CTX;
+					$tile = $CTX->get('build_tile');
+					$id = (string)$CTX->get('k_last_insert_id');
+					$GLOBALS['api_mosaic_build_result']['created'][] = array('id'=>$id, 'type'=>$tile['type'], 'index'=>$tile['index']);
+					$GLOBALS['api_mosaic_build_expected'][$id] = array('type'=>$tile['type'], 'fields'=>$tile['fields']);
+				</cms:php>
+			<cms:else />
+				<cms:php>
+					global $CTX;
+					$tile = $CTX->get('build_tile');
+					$GLOBALS['api_mosaic_build_result']['failures'][] = array('type'=>$tile['type'], 'index'=>$tile['index'], 'message'=>(string)$CTX->get('k_error'));
+					$CTX->set('api_build_failed', '1', 'global');
+				</cms:php>
+			</cms:if>
+		</cms:db_persist>
+		<cms:php>
+			global $FUNCS;
+			$FUNCS->remove_event_listener('alter_create_insert', $GLOBALS['api_build_listener']);
+			unset($GLOBALS['api_build_listener']);
+		</cms:php>
+	</cms:each>
+	<cms:php>
+		global $CTX;
+		$build = $CTX->get('api_mosaic_build');
+		$ids = $build['existing'];
+		$insert = array();
+		foreach ($GLOBALS['api_mosaic_build_result']['created'] as $tile) $insert[] = $tile['id'];
+		array_splice($ids, $build['position'], 0, $insert);
+		$rows = array();
+		foreach ($ids as $id) $rows[] = array('pid'=>$id);
+		$_POST['_f_'.$build['field'].'_sortorder'] = '';
+		$CTX->set('api_build_postings', array($build['field']=>$rows), 'global');
+		$CTX->set('request.resource.postings.'.$build['field'], $rows, 'global');
+	</cms:php>
+	<cms:db_persist _masterpage=request.api.template.name _mode='edit' _page_id=api_build_parent_id _fields=api_build_postings>
+		<cms:if k_success>
+			<cms:php>$GLOBALS['api_mosaic_build_result']['attached'] = true;</cms:php>
+		<cms:else />
+			<cms:php>
+				global $CTX, $FUNCS;
+				$GLOBALS['api_mosaic_build_result']['failures'][] = array('stage'=>'attach', 'message'=>(string)$CTX->get('k_error'));
+				$CTX->set('api_build_failed', '1', 'global');
+			</cms:php>
+		</cms:if>
+	</cms:db_persist>
+</cms:func>
+
+<cms:func 'api-verify-mosaic-build'>
+	<cms:php>
+		global $CTX;
+		$valid = true;
+		if (!empty($GLOBALS['api_mosaic_build_result'])) {
+			$build = $GLOBALS['api_mosaic_build_result'];
+			$record = $CTX->get('api_record');
+			$rows = isset($record['fields'][$build['field']]['rows']) ? $record['fields'][$build['field']]['rows'] : array();
+			$by_id = array();
+			foreach ($rows as $row) if (isset($row['id'])) $by_id[(string)$row['id']] = $row;
+			foreach ($GLOBALS['api_mosaic_build_expected'] as $id => $expected) {
+				if (!isset($by_id[$id]['type'], $by_id[$id]['fields']) || $by_id[$id]['type'] !== $expected['type']) { $valid = false; break; }
+				foreach ($expected['fields'] as $key => $value) {
+					if (!isset($by_id[$id]['fields'][$key]) || $by_id[$id]['fields'][$key] !== $value) { $valid = false; break 2; }
+				}
+			}
+		}
+		$CTX->set('api_build_readback_valid', $valid ? '1' : '0', 'global');
+	</cms:php>
+	<cms:if api_build_readback_valid='0'>
+		<cms:php>http_response_code(409);</cms:php>
+		<cms:call 'api-abort' message='A built tile did not match the requested values.' />
 	</cms:if>
 </cms:func>
 
@@ -167,6 +355,22 @@
 		}
 		$arr = $CTX->get('response');
 		$arr['success'] = false;
+		if (!empty($GLOBALS['api_created_mosaic_tile'])) {
+			$arr['mosaicAppend'] = $GLOBALS['api_created_mosaic_tile'];
+			$arr['message'] .= ' The tile may exist or be attached; inspect it and the parent before retrying.';
+		}
+		if (!empty($GLOBALS['api_edited_mosaic_tile'])) {
+			$arr['mosaicEdit'] = $GLOBALS['api_edited_mosaic_tile'];
+			$arr['message'] .= ' The tile may have changed; inspect the parent before retrying.';
+		}
+		if (!empty($GLOBALS['api_removed_mosaic_tile'])) {
+			$arr['mosaicRemove'] = $GLOBALS['api_removed_mosaic_tile'];
+			$arr['message'] .= ' The mosaic may have changed; inspect the parent before retrying.';
+		}
+		if (!empty($GLOBALS['api_mosaic_build_result'])) {
+			$arr['mosaicBuild'] = $GLOBALS['api_mosaic_build_result'];
+			$arr['message'] .= ' The parent or tiles may have been saved; inspect them before retrying.';
+		}
 		if (!empty($GLOBALS['api_import_persistence_started'])) {
 			$import = $CTX->get('api_image_import');
 			if (is_array($import)) {
@@ -523,15 +727,14 @@
 			<cms:if key='type' && key_value='__mosaic'>
 				<cms:php>
 					global $CTX;
-					$data = $CTX->get('schema');
-					$decoded = unserialize($data);
-					foreach ($decoded as $key => $value) {
-						foreach ($value as $k => $v) {
-							$decoded[$key][$k] = base64_decode($v);
-						}
-					}
-					$CTX->set('decoded_schema', $decoded, 'global');
+					$decoded = couch_api_decode_mosaic_schema($CTX->get('schema'));
+					$CTX->set('api_mosaic_schema_valid', $decoded !== false ? '1' : '0', 'global');
+					$CTX->set('decoded_schema', $decoded !== false ? $decoded : array(), 'global');
 				</cms:php>
+				<cms:if api_mosaic_schema_valid='0'>
+					<cms:php>http_response_code(503);</cms:php>
+					<cms:call 'api-abort' message='A mosaic schema is invalid or unsupported.' />
+				</cms:if>
 				<cms:each decoded_schema as='decoded_field'>
 					<cms:put var="decoded_schema.<cms:show key />.fields" value='[]' is_json='1' scope='global' />
 					<cms:db_fields masterpage=decoded_field.tpl_name skip_system='1'>
@@ -564,7 +767,7 @@
 						$name = base64_decode($cell['name'], true);
 						$type = base64_decode($cell['k_type'], true);
 						$deleted = isset($cell['deleted']) ? base64_decode($cell['deleted'], true) : '';
-						if (!is_string($name) || $name === '' || !in_array($type, array('text', 'textarea'), true) || ($deleted !== '' && $deleted !== '0') || isset($cells[$name])) {
+						if (!is_string($name) || $name === '' || !in_array($type, array('text', 'textarea', 'richtext', 'radio', 'dropdown', 'checkbox'), true) || ($deleted !== '' && $deleted !== '0') || isset($cells[$name])) {
 							$supported = false;
 							break;
 						}
@@ -590,8 +793,12 @@
 			if ($type === 'relation' && class_exists('Relation')) {
 				$CTX->set('api_field_capabilities.write', 'experimental', 'global');
 			}
-			if ($type === 'image') {
+			if ($type === 'image' || $type === 'file') {
 				$CTX->set('api_field_capabilities.write', 'experimental', 'global');
+			}
+			if ($type === '__mosaic' && class_exists('KMosaic')) {
+				$CTX->set('api_field_capabilities.write', 'experimental', 'global');
+				$CTX->set('api_field_capabilities.write_operations', array('reorder_existing', 'append_text_tile', 'edit_text_tile', 'remove_text_tile', 'append_image_tile', 'edit_image_tile', 'remove_image_tile', 'build_tiles'), 'global');
 			}
 		</cms:php>
 		<cms:put var='fields_object.capabilities' value=api_field_capabilities scope='global' />
@@ -634,6 +841,21 @@
 	/>
 
 	<cms:route
+		name='v1-alpha.image-import'
+		path='v1-alpha/import/image/'
+	/>
+
+	<cms:route
+		name='v1-alpha.file-import'
+		path='v1-alpha/import/file/'
+	/>
+
+	<cms:route
+		name='v1-alpha.securefile-upload'
+		path='v1-alpha/{:template}/securefile/'
+	/>
+
+	<cms:route
 		name='v1-alpha.list'
 		path='v1-alpha/{:template}/'
 	/>
@@ -662,7 +884,7 @@
 <cms:match_route debug='0' />
 
 <!-- Mutations must never be triggered by a read request. -->
-<cms:if k_matched_route='v1-alpha.create' || k_matched_route='v1-alpha.edit' || k_matched_route='v1-alpha.delete'>
+<cms:if k_matched_route='v1-alpha.create' || k_matched_route='v1-alpha.edit' || k_matched_route='v1-alpha.delete' || k_matched_route='v1-alpha.image-import' || k_matched_route='v1-alpha.file-import' || k_matched_route='v1-alpha.securefile-upload'>
 	<cms:php>
 		global $CTX;
 		$CTX->set('api_request_is_post', isset($_SERVER['REQUEST_METHOD']) && strtoupper($_SERVER['REQUEST_METHOD']) === 'POST' ? '1' : '0', 'global');
@@ -675,7 +897,7 @@
 		<cms:call 'api-abort' message='This operation requires POST.' />
 	</cms:if>
 </cms:if>
-<cms:if k_matched_route='v1-alpha.edit' || k_matched_route='v1-alpha.delete'>
+<cms:if k_matched_route='v1-alpha.edit' || k_matched_route='v1-alpha.delete' || k_matched_route='v1-alpha.securefile-upload'>
 	<cms:if request.api.id=''>
 		<cms:php>http_response_code(400);</cms:php>
 		<cms:call 'api-abort' message='An ID is required for this operation.' />
@@ -863,6 +1085,10 @@
 </cms:if>
 
 <cms:capture into='api_image_warnings' is_json='1' scope='global'>[]</cms:capture>
+<cms:capture into='api_mosaic_append' is_json='1' scope='global'>{}</cms:capture>
+<cms:capture into='api_mosaic_edit' is_json='1' scope='global'>{}</cms:capture>
+<cms:capture into='api_mosaic_remove' is_json='1' scope='global'>{}</cms:capture>
+<cms:capture into='api_mosaic_build' is_json='1' scope='global'>{}</cms:capture>
 <cms:each request.resource.postables as='postable'>
 	<!-- The authentication parameter is reserved and is never a content field. -->
 	<cms:if postable.name ne 'api_token'>
@@ -878,6 +1104,9 @@
 		if ($present && $CTX->get('postable.type') === '__repeatable' && is_array($_POST[$name])) {
 			$_POST[$name] = json_encode($_POST[$name]);
 		}
+		if ($present && $CTX->get('postable.type') === '__mosaic' && (is_array($_POST[$name]) || is_object($_POST[$name]))) {
+			$_POST[$name] = json_encode($_POST[$name]);
+		}
 		$CTX->set('api_posting_present', $present ? '1' : '0');
 		$CTX->set('api_posting_scalar', $present && is_string($_POST[$name]) ? '1' : '0');
 	</cms:php>
@@ -891,42 +1120,251 @@
 			$allowed_types = array('text', 'textarea', 'richtext', 'radio', 'checkbox', 'dropdown', 'datetime');
 			$type = $CTX->get('postable.type');
 			$cells = $CTX->get('postable.repeatable_cells');
-			$CTX->set('api_posting_supported', in_array($type, $allowed_types, true) || $type === 'image' || ($type === 'relation' && class_exists('Relation')) || ($type === '__repeatable' && is_array($cells) && count($cells)) ? '1' : '0');
+			$CTX->set('api_posting_supported', in_array($type, $allowed_types, true) || $type === 'image' || $type === 'file' || ($type === 'relation' && class_exists('Relation')) || ($type === '__mosaic' && class_exists('KMosaic')) || ($type === '__repeatable' && is_array($cells) && count($cells)) ? '1' : '0');
 	</cms:php>
 		<cms:if api_posting_supported='0'>
 			<cms:php>http_response_code(400);</cms:php>
 			<cms:call 'api-abort' message="Writing field '<cms:show postable.name />' is not yet supported." />
 		</cms:if>
-		<cms:if postable.type='image'>
+		<cms:if postable.type='__mosaic'>
+			<cms:php>
+				global $CTX, $FUNCS, $DB, $Config;
+				$name = $CTX->get('postable.name');
+				$raw = $_POST[$name];
+				$input = strlen($raw) <= 65536 ? json_decode($raw) : null;
+				$append = is_object($input) ? get_object_vars($input) : null;
+				$ids = is_array($input) ? $input : null;
+				$error = '';
+				if (is_array($append) && array_key_exists('build', $append)) {
+					$spec = $append['build'];
+					$tiles = $CTX->get('postable.tiles');
+					$position = array_key_exists('position', $append) ? $append['position'] : null;
+					$other_mosaic = false;
+					foreach ((array)$CTX->get('request.resource.postables') as $other) {
+						if (isset($other['name'], $other['type']) && $other['type'] === '__mosaic' && $other['name'] !== $name && array_key_exists($other['name'], $_POST)) $other_mosaic = true;
+					}
+					if (!in_array($CTX->get('k_matched_route'), array('v1-alpha.create', 'v1-alpha.edit'), true)
+						|| !is_array($spec) || !count($spec) || count($spec) > 50
+						|| count($append) !== ($position === null ? 1 : 2)
+						|| ($position !== null && (!is_int($position) || $position < 0))
+						|| ($CTX->get('k_matched_route') === 'v1-alpha.create' && $position !== null && $position !== 0)
+						|| !empty($CTX->get('api_mosaic_build')) || $other_mosaic || array_key_exists('image_imports', $_POST) || !is_array($tiles)) {
+						$error = 'A mosaic build requires 1 to 50 tiles, an optional nonnegative position, and no image imports.';
+					} else {
+						$prepared = array();
+						foreach ($spec as $index => $item) {
+							if (!is_object($item)) { $error = 'Each tile must be an object with type and fields.'; break; }
+							$item = get_object_vars($item);
+							if (count($item) !== 2 || !isset($item['type'], $item['fields']) || !is_string($item['type']) || !is_object($item['fields'])
+								|| !isset($tiles[$item['type']]) || !is_array($tiles[$item['type']])) { $error = 'A tile type or fields object is invalid.'; break; }
+							$tile = $tiles[$item['type']];
+							if (!isset($tile['fields'], $tile['tpl_id'], $tile['tpl_name']) || !is_array($tile['fields']) || !empty($tile['deleted'])) { $error = 'A tile schema is unavailable.'; break; }
+							$allowed = array();
+							foreach ($tile['fields'] as $cell) {
+								if (!isset($cell['name'], $cell['type']) || !in_array($cell['type'], array('text', 'textarea', 'richtext', 'image', 'file'), true)) { $error = 'A tile contains unsupported fields.'; break; }
+								$allowed[$cell['name']] = $cell['type'];
+							}
+							$values = get_object_vars($item['fields']);
+							if (!$allowed || count($values) !== count($allowed) || array_diff_key($values, $allowed)) { $error = 'Every supported tile field must be supplied.'; break; }
+							foreach ($values as $key => $value) {
+								if (!is_string($value)) { $error = 'Tile field values must be strings.'; break; }
+								if ($allowed[$key] === 'image' || $allowed[$key] === 'file') {
+									$error = couch_api_file_value_error($value, $allowed[$key]);
+									if ($error) break;
+								} else {
+									$value = $FUNCS->cleanXSS($value);
+									$values[$key] = $allowed[$key] === 'richtext' ? $value : strip_tags($value);
+								}
+							}
+							if ($error) break;
+							$matches = $DB->select(K_TBL_TEMPLATES, array('id'), "id='".$DB->sanitize($tile['tpl_id'])."' AND name='".$DB->sanitize($tile['tpl_name'])."' AND type='tile' AND deleted='0'");
+							if (count($matches) !== 1) { $error = 'A tile template is unavailable.'; break; }
+							$prepared[] = array('index'=>$index, 'type'=>$item['type'], 'template'=>$tile['tpl_name'], 'template_id'=>(int)$tile['tpl_id'], 'fields'=>$values);
+						}
+						if (!$error) {
+							$CTX->set('api_mosaic_build', array('field'=>$name, 'tiles'=>$prepared, 'position'=>$position), 'global');
+							$CTX->set('api_has_mosaic_build', '1', 'global');
+						}
+					}
+				} elseif ($CTX->get('k_matched_route') !== 'v1-alpha.edit') {
+					$error = 'Mosaic writes are supported on edit only.';
+				} elseif (is_array($append) && array_key_exists('remove', $append)) {
+					$id = $append['remove'];
+					if (count($append) !== 1 || count($_POST) !== 1 || !is_string($id)
+						|| !preg_match('/^[1-9][0-9]{0,9}$/D', $id) || (float)$id > 2147483647) {
+						$error = 'A tile removal must be the only posted field and contain one tile ID string.';
+					} else {
+						$CTX->set('api_mosaic_remove', array('field'=>$name, 'id'=>$id), 'global');
+					}
+				} elseif (is_array($append) && isset($append['edit'])) {
+					$spec = is_object($append['edit']) ? get_object_vars($append['edit']) : array();
+					if (count($append) !== 1 || count($_POST) !== (array_key_exists('image_imports', $_POST) ? 2 : 1) || count($spec) !== 2 || !isset($spec['id'], $spec['fields'])
+						|| !is_string($spec['id']) || !preg_match('/^[1-9][0-9]{0,9}$/D', $spec['id']) || (float)$spec['id'] > 2147483647
+						|| !is_object($spec['fields']) || !count(get_object_vars($spec['fields']))) {
+						$error = 'A tile edit must be the only posted field and contain an ID string and a nonempty fields object.';
+					} else {
+						$CTX->set('api_mosaic_edit', array('field'=>$name, 'id'=>$spec['id'], 'fields'=>get_object_vars($spec['fields'])), 'global');
+					}
+				} elseif (is_array($append)) {
+					$spec = isset($append['append']) && is_object($append['append']) ? get_object_vars($append['append']) : array();
+					$tiles = $CTX->get('postable.tiles');
+					if (count($append) !== 1 || count($spec) !== 2 || !isset($spec['type'], $spec['fields']) || !is_string($spec['type']) || !is_object($spec['fields'])
+						|| !is_array($tiles) || !isset($tiles[$spec['type']]) || !empty($CTX->get('api_mosaic_append'))) {
+						$error = 'A mosaic append requires one available tile type and a fields object; only one append is allowed per request.';
+					} else {
+						$tile = $tiles[$spec['type']];
+						$values = get_object_vars($spec['fields']);
+						$allowed = array();
+						if (!is_array($tile) || !isset($tile['fields'], $tile['tpl_id'], $tile['tpl_name']) || !is_array($tile['fields'])) {
+							$error = 'The tile schema is unavailable.';
+						}
+						foreach (isset($tile['fields']) ? (array)$tile['fields'] : array() as $tile_field) {
+							if (!isset($tile_field['name'], $tile_field['type']) || !in_array($tile_field['type'], array('text', 'textarea', 'richtext', 'image', 'file'), true)) {
+								$error = 'This tile type contains unsupported fields.';
+								break;
+							}
+							$allowed[$tile_field['name']] = $tile_field['type'];
+						}
+						if (!$allowed || !empty($tile['deleted'])) $error = 'The tile type is unavailable or has no supported fields.';
+						foreach ($values as $key => $value) {
+							if (!isset($allowed[$key]) || !is_string($value)) { $error = 'Tile fields must be known text fields with string values.'; break; }
+							if ($allowed[$key] === 'image' || $allowed[$key] === 'file') {
+								$error = couch_api_file_value_error($value, $allowed[$key]);
+								if ($error) break;
+								$values[$key] = $value;
+							} else {
+								$value = $FUNCS->cleanXSS($value);
+								$values[$key] = $allowed[$key] === 'richtext' ? $value : strip_tags($value);
+							}
+						}
+						if (count($values) !== count($allowed)) $error = 'All supported tile fields must be supplied.';
+						if (!$error) $CTX->set('api_mosaic_append', array('field'=>$name, 'type'=>$spec['type'], 'template_id'=>(int)$tile['tpl_id'], 'template'=>$tile['tpl_name'], 'fields'=>$values), 'global');
+					}
+				} elseif (!is_array($ids) || json_last_error() !== JSON_ERROR_NONE || count($ids) > 100) {
+					$error = 'A mosaic reorder must be a JSON array of at most 100 existing tile IDs.';
+				} else {
+					foreach ($ids as $id) {
+						if (!is_string($id) || !preg_match('/^[1-9][0-9]{0,9}$/D', $id) || (float)$id > 2147483647 || (string)(int)$id !== $id) {
+							$error = 'Mosaic tile IDs must be positive integer strings.';
+							break;
+						}
+					}
+					if (!$error && count(array_unique($ids)) !== count($ids)) $error = 'Duplicate mosaic tile IDs are not allowed.';
+				}
+				if (!$error) {
+					$page_id = $CTX->get('k_matched_route') === 'v1-alpha.create' ? -1 : (int)$CTX->get('request.api.id');
+					$page = new KWebpage((int)$CTX->get('request.api.template.id'), $page_id);
+					if ($page->error || !isset($page->_fields[$name]) || get_class($page->_fields[$name]) !== 'KMosaic') {
+						$error = 'Unable to validate this mosaic field.';
+					} else {
+						$field = $page->_fields[$name];
+						$field->resolve_dynamic_params();
+						if ($field->not_active && !$FUNCS->resolve_active_without_form($field, $page)) {
+							$error = 'This mosaic field is inactive.';
+						} else {
+							$existing = array_map('strval', $field->items_selected);
+							if (!empty($CTX->get('api_mosaic_build'))) {
+								$build = $CTX->get('api_mosaic_build');
+								$position = $build['position'] === null ? count($existing) : $build['position'];
+								if ($position > count($existing) || count($existing) + count($build['tiles']) > 100) {
+									$error = 'The build position or resulting mosaic size is out of range.';
+								} else {
+									$build['position'] = $position;
+									$build['existing'] = $existing;
+									$CTX->set('api_mosaic_build', $build, 'global');
+								}
+							} elseif (is_array($ids)) {
+								$expected = $ids;
+								sort($existing); sort($expected);
+								if ($existing !== $expected) $error = 'A mosaic reorder must include each existing tile exactly once; adding or removing tiles is not supported.';
+							} elseif (!empty($CTX->get('api_mosaic_remove'))) {
+								$remove = $CTX->get('api_mosaic_remove');
+								$tiles = $CTX->get('postable.tiles');
+								$records = $DB->select(K_TBL_PAGES, array('template_id'), "id='".$DB->sanitize($remove['id'])."'");
+								$schema = null;
+								if (count($records) === 1 && is_array($tiles)) {
+									foreach ($tiles as $tile_type => $candidate) {
+										if (isset($candidate['tpl_id'], $candidate['fields']) && empty($candidate['deleted'])
+											&& (int)$candidate['tpl_id'] === (int)$records[0]['template_id']) {
+											$schema = $candidate;
+											$remove['type'] = $tile_type;
+											break;
+										}
+									}
+								}
+								if (!in_array($remove['id'], $existing, true) || !is_array($schema) || !is_array($schema['fields']) || !count($schema['fields'])) {
+									$error = 'The tile does not belong to this mosaic or its schema is unavailable.';
+								} else {
+									foreach ($schema['fields'] as $cell) {
+										if (!isset($cell['type']) || !in_array($cell['type'], array('text', 'textarea', 'richtext', 'image', 'file'), true)) {
+											$error = 'This tile type contains unsupported fields.';
+											break;
+										}
+									}
+									if (!$error) {
+										$rows = array();
+										foreach ($existing as $id) if ($id !== $remove['id']) $rows[] = array('pid'=>$id);
+										$_POST['_f_'.$name.'_sortorder'] = '';
+										$CTX->set('request.resource.postings.'.$name, $rows, 'global');
+										$CTX->set('api_mosaic_remove', $remove, 'global');
+									}
+								}
+							} elseif (!empty($CTX->get('api_mosaic_edit'))) {
+								$edit = $CTX->get('api_mosaic_edit');
+								if (!in_array($edit['id'], $existing, true)) $error = 'The tile does not belong to this mosaic.';
+							} elseif (count($existing) >= 100) {
+								$error = 'A mosaic append supports at most 100 tiles.';
+							} else {
+								$pending = $CTX->get('api_mosaic_append');
+								$pending['existing'] = $existing;
+								$CTX->set('api_mosaic_append', $pending, 'global');
+							}
+						}
+					}
+					$page->destroy();
+				}
+				$CTX->set('api_mosaic_write_error', $error, 'global');
+				if (!$error && is_array($ids)) {
+					$rows = array();
+					foreach ($ids as $id) $rows[] = array('pid' => $id);
+					$_POST['_f_'.$name.'_sortorder'] = '';
+					$CTX->set('request.resource.postings.'.$name, $rows, 'global');
+				}
+			</cms:php>
+			<cms:if api_mosaic_write_error>
+				<cms:php>http_response_code(400);</cms:php>
+				<cms:call 'api-abort' message=api_mosaic_write_error />
+			</cms:if>
+		<cms:else_if postable.type='file' />
+			<cms:php>
+				global $CTX;
+				$name = $CTX->get('postable.name');
+				$CTX->set('api_file_error', couch_api_file_value_error($_POST[$name], 'file'), 'global');
+			</cms:php>
+			<cms:if api_file_error>
+				<cms:php>http_response_code(400);</cms:php>
+				<cms:call 'api-abort' message=api_file_error />
+			</cms:if>
+			<cms:set matched_posting="<cms:gpc postable.name method='post' />" />
+		<cms:else_if postable.type='image' />
 			<cms:php>
 				global $CTX, $Config;
 				$name = $CTX->get('postable.name');
 				$value = $_POST[$name];
-				$error = '';
 				$local_prefix = $Config['k_append_url'] . $Config['UserFilesPath'] . 'image/';
-				if ($value !== '') {
-					$url = filter_var($value, FILTER_VALIDATE_URL);
-					$parts = $url ? parse_url($value) : false;
-					if (!$parts || !isset($parts['scheme'], $parts['host']) || !in_array(strtolower($parts['scheme']), array('http', 'https'), true) || isset($parts['user']) || isset($parts['pass']) || preg_match('/[\x00-\x20\x7f]/', $value)) {
-						$error = 'Image fields require an absolute HTTP or HTTPS URL, or an empty string.';
-					} elseif (strpos($value, $local_prefix) === 0) {
-						$error = 'Writing local upload URLs is not yet supported; Couch may modify the file.';
-					}
-				}
+				$error = couch_api_image_value_error($value, null, $local_prefix);
 				if (!$error && $CTX->get('k_matched_route') === 'v1-alpha.edit') {
 					$page = new KWebpage((int)$CTX->get('request.api.template.id'), (int)$CTX->get('request.api.id'));
 					if ($page->error || !isset($page->_fields[$name]) || $page->_fields[$name]->k_type !== 'image') {
 						$error = 'Unable to validate the existing image field.';
 					} else {
 						$existing = (string)$page->_fields[$name]->data;
-						if (strpos($existing, ':') === 0 || strpos($existing, $local_prefix) === 0) {
-							$error = 'Replacing a local upload is not yet supported; its file must be preserved.';
-						}
+						$error = couch_api_image_value_error($value, $existing, $local_prefix);
 					}
 					$page->destroy();
 				}
 				$CTX->set('api_image_error', $error, 'global');
-				if (!$error && $value !== '') {
+				if (!$error && $value !== '' && strpos($value, $local_prefix) !== 0) {
 					$warnings = $CTX->get('api_image_warnings');
 					$warnings[] = array('field' => $name, 'message' => 'Couch thumbnail generation requires an image in the configured uploads image directory; it cannot process this external URL.');
 					$CTX->set('api_image_warnings', $warnings, 'global');
@@ -1005,7 +1443,7 @@
 			</cms:if>
 		<cms:else_if postable.type='__repeatable' />
 			<cms:php>
-				global $CTX;
+				global $CTX, $FUNCS;
 				$name = $CTX->get('postable.name');
 				$cells = $CTX->get('postable.repeatable_cells');
 				$raw = $_POST[$name];
@@ -1023,6 +1461,39 @@
 						$values[] = $row;
 					}
 				}
+				if ($valid && count($values) && count(array_intersect(array_values($cells), array('radio', 'dropdown', 'checkbox')))) {
+					$page_id = $CTX->get('k_matched_route') === 'v1-alpha.create' ? -1 : (int)$CTX->get('request.api.id');
+					$page = new KWebpage((int)$CTX->get('request.api.template.id'), $page_id);
+					$region = !$page->error && isset($page->_fields[$name]) ? $page->_fields[$name] : null;
+					if (!$region || !($region instanceof Repeatable)) {
+						$valid = false;
+					} else {
+						$choice_cells = array();
+						foreach ($region->cells as $cell) {
+							if (isset($cells[$cell->name]) && in_array($cells[$cell->name], array('radio', 'dropdown', 'checkbox'), true)) {
+								$cell->resolve_dynamic_params();
+								$choice_cells[$cell->name] = $cell;
+							}
+						}
+						foreach ($values as $row) {
+							foreach ($cells as $cell_name => $type) {
+								if (!in_array($type, array('radio', 'dropdown', 'checkbox'), true)) continue;
+								if (!isset($choice_cells[$cell_name])) { $valid = false; break 2; }
+								$probe = clone $choice_cells[$cell_name];
+								$probe->k_inactive = 0;
+								$submitted = $row[$cell_name];
+								if ($type === 'checkbox') {
+									$separator = $probe->k_separator ? $probe->k_separator : '|';
+									$submitted = implode($separator, array_map('trim', explode(',', $submitted)));
+								}
+								$submitted = trim($submitted);
+								$probe->store_posted_changes($submitted);
+								if ((string)$probe->data !== (string)$FUNCS->cleanXSS($submitted)) { $valid = false; break 2; }
+							}
+						}
+					}
+					$page->destroy();
+				}
 				$CTX->set('api_repeatable_input_valid', $valid ? '1' : '0', 'global');
 				if ($valid) {
 					$_POST['_f_'.$name.'_sortorder'] = '';
@@ -1030,7 +1501,7 @@
 				}
 			</cms:php>
 			<cms:if api_repeatable_input_valid='0'>
-				<cms:call 'api-abort' message="Field '<cms:show postable.name />' must be a JSON array of complete text rows (maximum 100 rows and 64 KiB)." />
+				<cms:call 'api-abort' message="Field '<cms:show postable.name />' must contain complete string-valued rows with valid choices (maximum 100 rows and 64 KiB)." />
 			</cms:if>
 			<cms:put var="request.resource.postings.<cms:show postable.name />" value=api_repeatable_input scope='global' />
 		<cms:else_if postable.type='richtext' />
@@ -1038,7 +1509,7 @@
 		<cms:else />
 			<cms:set matched_posting="<cms:gpc postable.name method='post' />" />
 		</cms:if>
-		<cms:if postable.type ne '__repeatable' && postable.type ne 'relation'>
+		<cms:if postable.type ne '__repeatable' && postable.type ne 'relation' && postable.type ne '__mosaic'>
 			<cms:put var="request.resource.postings.<cms:show postable.name />" value=matched_posting scope='global' />
 		</cms:if>
 	</cms:if>
@@ -1046,13 +1517,18 @@
 </cms:each>
 
 <!-- An optional import is staged only after all regular input has been validated. -->
-<cms:if k_matched_route='v1-alpha.create' || k_matched_route='v1-alpha.edit'>
+<cms:if k_matched_route='v1-alpha.create' || k_matched_route='v1-alpha.edit' || k_matched_route='v1-alpha.image-import' || k_matched_route='v1-alpha.file-import'>
 	<cms:php>
-		global $CTX, $Config;
+		global $CTX, $Config, $DB;
 		$import_error = '';
 		$import_status = 400;
-		if (array_key_exists('image_imports', $_POST)) {
-			$options = $_POST['image_imports'];
+		$file_import = $CTX->get('k_matched_route') === 'v1-alpha.file-import';
+		$standalone_import = $file_import || $CTX->get('k_matched_route') === 'v1-alpha.image-import';
+		if ($standalone_import || array_key_exists('image_imports', $_POST)) {
+			if ($standalone_import && (count($_POST) !== 2 || !isset($_POST['url'], $_POST['directory']) || !is_string($_POST['url']) || !is_string($_POST['directory']))) {
+				$import_error = 'Provide exactly url and directory as strings.';
+			}
+			$options = $standalone_import ? (object)array('__standalone__'=>isset($_POST['directory']) ? $_POST['directory'] : null) : $_POST['image_imports'];
 			$fields = (array)$CTX->get('request.api.template.fields');
 			$postings = $CTX->get('request.resource.postings');
 			$image_fields = array();
@@ -1061,29 +1537,60 @@
 				if (isset($field['name']) && $field['name'] === 'image_imports') $reserved_collision = true;
 				if (isset($field['name'], $field['type']) && $field['type'] === 'image') $image_fields[$field['name']] = true;
 			}
-			if ($reserved_collision || !is_object($options) || count(get_object_vars($options)) !== 1) {
+			if ($import_error || $reserved_collision || !is_object($options) || count(get_object_vars($options)) !== 1) {
 				$import_error = 'image_imports must specify exactly one image field and its destination directory.';
 			} else {
 				$entries = get_object_vars($options);
 				$name = key($entries);
 				$directory = current($entries);
-				if (!isset($image_fields[$name]) || !is_array($postings) || !isset($postings[$name]) || !is_string($directory)) {
+				$tile_import = null;
+				$append = $CTX->get('api_mosaic_append');
+				$edit = $CTX->get('api_mosaic_edit');
+				$operation = !empty($append) ? 'append' : (!empty($edit) ? 'edit' : '');
+				$pending_tile = $operation === 'append' ? $append : $edit;
+				$url = null;
+				if ($standalone_import) {
+					$url = $_POST['url'];
+				} elseif ($operation && is_array($pending_tile) && strpos($name, $pending_tile['field'].'.') === 0) {
+					$tile_field = substr($name, strlen($pending_tile['field']) + 1);
+					$template_id = $operation === 'append' ? $pending_tile['template_id'] : 0;
+					if ($operation === 'edit') {
+						$records = $DB->select(K_TBL_PAGES, array('template_id'), "id='".$DB->sanitize($pending_tile['id'])."'");
+						if (count($records) === 1) $template_id = (int)$records[0]['template_id'];
+					}
+					$is_image = false;
+					foreach ($fields as $parent_field) {
+						if (!isset($parent_field['name'], $parent_field['tiles']) || $parent_field['name'] !== $pending_tile['field']) continue;
+						foreach ((array)$parent_field['tiles'] as $tile_schema) {
+							if (!isset($tile_schema['tpl_id'], $tile_schema['fields']) || (int)$tile_schema['tpl_id'] !== $template_id || !empty($tile_schema['deleted'])) continue;
+							foreach ((array)$tile_schema['fields'] as $cell) {
+								if (isset($cell['name'], $cell['type']) && $cell['name'] === $tile_field && $cell['type'] === 'image') $is_image = true;
+							}
+						}
+					}
+					if ($is_image && isset($pending_tile['fields'][$tile_field]) && is_string($pending_tile['fields'][$tile_field])) {
+						$url = $pending_tile['fields'][$tile_field];
+						$tile_import = array('operation'=>$operation, 'field'=>$pending_tile['field'], 'tileField'=>$tile_field, 'source'=>$url);
+					}
+				} elseif (!$operation && isset($image_fields[$name]) && is_array($postings) && isset($postings[$name])) {
+					$url = $_POST[$name];
+				}
+				if (!is_string($url) || !is_string($directory)) {
 					$import_error = 'An imported image field must have an external URL and a destination directory.';
 				} elseif (strlen($directory) > 200 || ($directory !== '' && !preg_match('/^[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+){0,7}$/D', $directory))) {
 					$import_error = 'Import directory must be a relative path of letters, numbers, underscores, or hyphens.';
 				} else {
-					$url = $_POST[$name];
 					$parts = is_string($url) ? parse_url($url) : false;
 					$host = $parts && isset($parts['host']) ? strtolower($parts['host']) : '';
-					$allowlist = defined('K_API_IMAGE_FETCH_HOSTS') && is_string(K_API_IMAGE_FETCH_HOSTS)
-						? array_map('strtolower', array_map('trim', explode('|', K_API_IMAGE_FETCH_HOSTS))) : array();
+					$hosts = $file_import ? (defined('K_API_FILE_FETCH_HOSTS') ? K_API_FILE_FETCH_HOSTS : '') : (defined('K_API_IMAGE_FETCH_HOSTS') ? K_API_IMAGE_FETCH_HOSTS : '');
+					$allowlist = is_string($hosts) ? array_map('strtolower', array_map('trim', explode('|', $hosts))) : array();
 					if (!$parts || !isset($parts['scheme']) || strtolower($parts['scheme']) !== 'https'
 						|| !$host || !preg_match('/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/D', $host)
 						|| filter_var($host, FILTER_VALIDATE_IP) || isset($parts['user']) || isset($parts['pass']) || isset($parts['fragment'])
 						|| (isset($parts['port']) && $parts['port'] !== 443) || !in_array($host, $allowlist, true)) {
 						$import_error = 'Import URL must use HTTPS and an explicitly allowed hostname.';
-					} elseif (PHP_INT_SIZE < 8 || !function_exists('curl_init') || !function_exists('getimagesize') || !function_exists('imagecreatefromstring')) {
-						$import_error = 'Image import dependencies are unavailable.';
+					} elseif (PHP_INT_SIZE < 8 || !function_exists('curl_init') || ($file_import && !function_exists('finfo_open')) || (!$file_import && (!function_exists('getimagesize') || !function_exists('imagecreatefromstring')))) {
+						$import_error = 'Import dependencies are unavailable.';
 						$import_status = 503;
 					} else {
 						$addresses = @gethostbynamel($host);
@@ -1120,7 +1627,7 @@
 									CURLOPT_PROXY => '', CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
 									CURLOPT_RESOLVE => array($host.':443:'.$addresses[0]),
 									CURLOPT_SSL_VERIFYPEER => true, CURLOPT_SSL_VERIFYHOST => 2,
-									CURLOPT_PROTOCOLS => CURLPROTO_HTTPS, CURLOPT_HTTPHEADER => array('Accept: image/*'),
+									CURLOPT_PROTOCOLS => CURLPROTO_HTTPS, CURLOPT_HTTPHEADER => array($file_import ? 'Accept: */*' : 'Accept: image/*'),
 									CURLOPT_WRITEFUNCTION => function($handle, $chunk) use ($stream, &$bytes, &$too_large) {
 										$length = strlen($chunk);
 										$bytes += $length;
@@ -1134,20 +1641,37 @@
 								curl_close($curl);
 								fclose($stream);
 								if (!$ok || $status !== 200 || $too_large || !$bytes) {
-									$import_error = 'Image download failed, redirected, or exceeded the 10 MiB limit.';
+									$import_error = 'Download failed, redirected, or exceeded the 10 MiB limit.';
 								} else {
-									$info = @getimagesize($tmp);
-									$types = array(IMAGETYPE_JPEG => 'jpg', IMAGETYPE_PNG => 'png', IMAGETYPE_GIF => 'gif');
-									if (defined('IMAGETYPE_WEBP')) $types[IMAGETYPE_WEBP] = 'webp';
-									if (!$info || !isset($types[$info[2]]) || $info[0] < 1 || $info[1] < 1 || $info[0] * $info[1] > 16000000) {
-										$import_error = 'Downloaded file must be a JPEG, PNG, GIF, or WebP image of at most 16 megapixels.';
+									if ($file_import) {
+										$ext = strtolower(pathinfo(isset($parts['path']) ? $parts['path'] : '', PATHINFO_EXTENSION));
+										$allowed_mime = array(
+											'pdf'=>array('application/pdf'), 'txt'=>array('text/plain'), 'csv'=>array('text/plain','text/csv'),
+											'jpg'=>array('image/jpeg'), 'jpeg'=>array('image/jpeg'), 'png'=>array('image/png'),
+											'gif'=>array('image/gif'), 'webp'=>array('image/webp')
+										);
+										$finfo = finfo_open(FILEINFO_MIME_TYPE);
+										$mime = $finfo ? finfo_file($finfo, $tmp) : false;
+										if ($finfo) finfo_close($finfo);
+										if (!isset($allowed_mime[$ext]) || !in_array($mime, $allowed_mime[$ext], true)) {
+											$import_error = 'File extension and detected type must match an allowed PDF, text, CSV, JPEG, PNG, GIF, or WebP file.';
+										}
 									} else {
-										$decoded = function_exists('imagecreatefromstring') ? @imagecreatefromstring(file_get_contents($tmp)) : false;
-										if (!$decoded) $import_error = 'Downloaded image could not be decoded by GD.';
-										else imagedestroy($decoded);
+										$info = @getimagesize($tmp);
+										$types = array(IMAGETYPE_JPEG => 'jpg', IMAGETYPE_PNG => 'png', IMAGETYPE_GIF => 'gif');
+										if (defined('IMAGETYPE_WEBP')) $types[IMAGETYPE_WEBP] = 'webp';
+										if (!$info || !isset($types[$info[2]]) || $info[0] < 1 || $info[1] < 1 || $info[0] * $info[1] > 16000000) {
+											$import_error = 'Downloaded file must be a JPEG, PNG, GIF, or WebP image of at most 16 megapixels.';
+										} else {
+											$decoded = @imagecreatefromstring(file_get_contents($tmp));
+											if (!$decoded) $import_error = 'Downloaded image could not be decoded by GD.';
+											else imagedestroy($decoded);
+											$ext = $types[$info[2]];
+										}
 									}
 									if (!$import_error) {
-										$root = realpath($Config['UserFilesAbsolutePath'].'image');
+										$storage_kind = $file_import ? 'file' : 'image';
+										$root = realpath($Config['UserFilesAbsolutePath'].$storage_kind);
 										if (!$root || !is_dir($root) || !is_writable($root)) {
 											$import_error = 'The configured image uploads directory is unavailable.';
 											$import_status = 503;
@@ -1163,7 +1687,7 @@
 												$target_dir = $next;
 											}
 											if (!$import_error) {
-												try { $filename = 'api-'.bin2hex(random_bytes(16)).'.'.$types[$info[2]]; }
+												try { $filename = 'api-'.bin2hex(random_bytes(16)).'.'.$ext; }
 												catch (Exception $e) { $filename = ''; }
 												$destination = $target_dir.DIRECTORY_SEPARATOR.$filename;
 												$out = $filename ? @fopen($destination, 'x+b') : false;
@@ -1190,9 +1714,17 @@
 															if (empty($GLOBALS['api_import_persistence_started']) && !empty($GLOBALS['api_import_file'])) @unlink($GLOBALS['api_import_file']);
 														});
 														$relative = ($directory === '' ? '' : $directory.'/').$filename;
-														$local_url = $Config['k_append_url'].$Config['UserFilesPath'].'image/'.$relative;
-														$CTX->set('request.resource.postings.'.$name, $local_url, 'global');
-														$CTX->set('api_image_import', array('field' => $name, 'url' => $local_url, 'path' => 'image/'.$relative, 'thumbnail' => 'Generation depends on Couch field configuration and image-processing support; verify the saved record.'), 'global');
+														$local_url = $Config['k_append_url'].$Config['UserFilesPath'].$storage_kind.'/'.$relative;
+														if ($standalone_import) {
+															$GLOBALS['api_import_persistence_started'] = true;
+														} elseif ($tile_import) {
+															$pending_tile['fields'][$tile_import['tileField']] = $local_url;
+															$CTX->set('api_mosaic_'.$tile_import['operation'], $pending_tile, 'global');
+															$CTX->set('api_tile_image_import', $tile_import, 'global');
+														} else {
+															$CTX->set('request.resource.postings.'.$name, $local_url, 'global');
+														}
+														$CTX->set('api_image_import', array('field' => $name, 'url' => $local_url, 'path' => $storage_kind.'/'.$relative, 'thumbnail' => 'Generation depends on Couch field configuration and image-processing support; verify the saved record.'), 'global');
 														$warnings = array();
 														foreach ((array)$CTX->get('api_image_warnings') as $warning) if ($warning['field'] !== $name) $warnings[] = $warning;
 														$CTX->set('api_image_warnings', $warnings, 'global');
@@ -1316,7 +1848,7 @@
 					"synopsis" : "Records are instances of templates. For instance, a record of the People template might be John Doe with k_page_title of 'John Doe', a first_name of 'John', and a last_name of 'Doe'. A record of the Blog Posts template might be a blog post with k_page_title of 'About our company', content of '<p>This is a post about our company.</p>', and tags of '242,288'."
 				},
 				"endpoints" : {
-					"synopsis" : "Endpoints are URLs used to interact with the API. The available routes include index, templates, doc, list, create, edit, and delete.",
+					"synopsis" : "Endpoints are URLs used to interact with the API. The available routes include index, templates, standalone image import, doc, list, create, edit, and delete.",
 					"actions" : {
 						"doc" : {
 							"synopsis" : "Inspect a template's fields using its documentation endpoint, for example https://your-site.com/api.php?q=v1-alpha/blog-posts/doc/.",
@@ -1411,6 +1943,22 @@
 	| Note: we strip down the template objects to just the basic info (no field data).
 -->
 
+<cms:else_if k_matched_route='v1-alpha.image-import' || k_matched_route='v1-alpha.file-import' />
+
+	<cms:php>
+		global $CTX;
+		$import = $CTX->get('api_image_import');
+		if (is_array($import)) {
+			unset($import['field'], $import['thumbnail']);
+			$CTX->set('response.data', $import, 'global');
+		}
+	</cms:php>
+	<cms:if k_matched_route='v1-alpha.file-import'>
+		<cms:set response.message='Imported file.' scope='global' />
+	<cms:else />
+		<cms:set response.message='Imported image.' scope='global' />
+	</cms:if>
+
 <cms:else_if k_matched_route='v1-alpha.templates' />
 
 	<cms:set response.message='Listing available templates.' scope='global' />
@@ -1464,10 +2012,20 @@
 		>
 			<cms:if k_success>
 				<cms:set response.message="Created '<cms:show request.api.template.title />' record (<cms:show k_last_insert_id />)." scope='global' />
-				<cms:pages masterpage=request.api.template.name id=k_last_insert_id show_future_entries='1' show_unpublished='1'>
+				<cms:set api_build_parent_id=k_last_insert_id scope='global' />
+				<cms:if api_has_mosaic_build='1'>
+					<cms:call 'api-build-mosaic' />
+					<cms:if api_build_failed='1'>
+						<cms:php>http_response_code(409);</cms:php>
+						<cms:call 'api-abort' message='Mosaic build did not complete.' />
+					</cms:if>
+				</cms:if>
+				<cms:pages masterpage=request.api.template.name id=api_build_parent_id show_future_entries='1' show_unpublished='1'>
 					<cms:call 'api-build-record' />
 					<cms:put var='response.data' value=api_record scope='global' />
 					<cms:call 'api-verify-relations' />
+					<cms:call 'api-verify-mosaic-order' />
+					<cms:call 'api-verify-mosaic-build' />
 				</cms:pages>
 			<cms:else />
 				<cms:call 'api-abort' message="<cms:each k_error><cms:show item /><cms:if k_last_item='0'> | </cms:if></cms:each>" />
@@ -1636,9 +2194,208 @@
 	| For the edit route, we edit an existing record, if the request is valid (valid postables).
 -->
 
+<cms:else_if k_matched_route='v1-alpha.securefile-upload' />
+
+	<cms:php>
+		global $CTX, $FUNCS, $DB;
+		$error = '';
+		$field_name = isset($_GET['field']) && is_string($_GET['field']) ? $_GET['field'] : '';
+		$content_type = isset($_SERVER['CONTENT_TYPE']) ? strtolower(trim(explode(';', $_SERVER['CONTENT_TYPE'], 2)[0])) : '';
+		if ($content_type !== 'multipart/form-data' || count($_POST) !== 0 || count($_FILES) !== 1 || !isset($_FILES['file'])
+			|| !is_array($_FILES['file']) || !isset($_FILES['file']['tmp_name'], $_FILES['file']['error'])
+			|| $_FILES['file']['error'] !== UPLOAD_ERR_OK || !is_string($_FILES['file']['tmp_name']) || !is_uploaded_file($_FILES['file']['tmp_name'])) {
+			$error = 'Send exactly one multipart file named file, with field and id in the query string.';
+		} elseif (!preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/D', $field_name) || !class_exists('SecureFile') || !defined('K_TBL_ATTACHMENTS')) {
+			$error = 'The securefile field or addon is unavailable.';
+		} else {
+			$page = new KWebpage((int)$CTX->get('request.api.template.id'), (int)$CTX->get('request.api.id'));
+			if ($page->error || !isset($page->_fields[$field_name]) || !($page->_fields[$field_name] instanceof SecureFile)) {
+				$error = 'The requested securefile field is unavailable.';
+			} else {
+				$field = $page->_fields[$field_name];
+				$field->resolve_dynamic_params();
+				if ($field->not_active && !$FUNCS->resolve_active_without_form($field, $page)) {
+					$error = 'This securefile field is inactive.';
+				}
+			}
+			$page->destroy();
+			// The addon deletes all attachment orphans older than six hours on save.
+			// Do not silently trigger unrelated cleanup from this API operation.
+			if (!$error) {
+				$orphans = $DB->select(K_TBL_ATTACHMENTS, array('attach_id'), "is_orphan='1' AND file_time<'".$DB->sanitize(time()-21600)."' LIMIT 1");
+				if (count($orphans)) $error = 'Securefile save would trigger cleanup of existing old attachments; inspect them before retrying.';
+			}
+		}
+		if (!$error) {
+			$_FILES['f_'.$field_name] = $_FILES['file'];
+			$CTX->set('api_securefile_fields', array($field_name=>''), 'global');
+			$CTX->set('api_securefile_name', $field_name, 'global');
+		}
+		$CTX->set('api_securefile_error', $error, 'global');
+	</cms:php>
+	<cms:if api_securefile_error>
+		<cms:php>http_response_code(400);</cms:php>
+		<cms:call 'api-abort' message=api_securefile_error />
+	</cms:if>
+	<cms:db_persist _masterpage=request.api.template.name _mode='edit' _page_id=request.api.id _fields=api_securefile_fields>
+		<cms:if k_success>
+			<cms:php>
+				global $CTX;
+				$page = new KWebpage((int)$CTX->get('request.api.template.id'), (int)$CTX->get('request.api.id'));
+				$name = $CTX->get('api_securefile_name');
+				$data = !$page->error && isset($page->_fields[$name]) ? $page->_fields[$name]->data : array();
+				$ok = is_array($data) && !empty($data['file_id']);
+				if ($ok) {
+					$CTX->set('response.data', array('id'=>(string)$data['file_id'], 'name'=>(string)$data['file_name'], 'extension'=>(string)$data['file_ext'], 'size'=>(int)$data['file_size'], 'field'=>$name), 'global');
+				}
+				$page->destroy();
+				$CTX->set('api_securefile_readback_ok', $ok ? '1' : '0', 'global');
+			</cms:php>
+			<cms:if api_securefile_readback_ok='0'>
+				<cms:php>http_response_code(409);</cms:php>
+				<cms:call 'api-abort' message='Securefile save could not be verified; an attachment may have been created.' />
+			</cms:if>
+			<cms:set response.message='Uploaded securefile attachment.' scope='global' />
+		<cms:else />
+			<cms:php>http_response_code(400);</cms:php>
+			<cms:call 'api-abort' message='Securefile upload failed; an attachment may have been created. Inspect the record before retrying.' />
+		</cms:if>
+	</cms:db_persist>
+
 <cms:else_if k_matched_route='v1-alpha.edit' />
 
 	<cms:pages masterpage=request.api.template.name id=request.api.id show_future_entries='1' show_unpublished='1'>
+		<cms:php>
+			global $CTX;
+			$remove = $CTX->get('api_mosaic_remove');
+			if (is_array($remove) && !empty($remove)) $GLOBALS['api_removed_mosaic_tile'] = $remove;
+		</cms:php>
+		<cms:php>
+			global $CTX, $FUNCS, $DB, $Config;
+			$pending = $CTX->get('api_mosaic_append');
+			$error = '';
+			$edit = $CTX->get('api_mosaic_edit');
+			if (is_array($edit) && !empty($edit)) {
+				$tid = (int)$edit['id'];
+				$records = $DB->select(K_TBL_PAGES, array('id', 'template_id', 'ref_count'), "id='".$DB->sanitize($tid)."'");
+				$refs = $DB->select(K_TBL_RELATIONS, array('pid', 'fid'), "cid='".$DB->sanitize($tid)."'");
+				$schema = null;
+				foreach ((array)$CTX->get('request.api.template.fields') as $field) {
+					if (!isset($field['name'], $field['tiles']) || $field['name'] !== $edit['field']) continue;
+					foreach ((array)$field['tiles'] as $tile_type => $candidate) {
+						if (isset($candidate['tpl_id']) && count($records) === 1 && (int)$candidate['tpl_id'] === (int)$records[0]['template_id'] && empty($candidate['deleted'])) {
+							$schema = $candidate;
+							$edit['type'] = $tile_type;
+							break;
+						}
+					}
+				}
+				if (count($records) !== 1 || (int)$records[0]['ref_count'] !== 1 || count($refs) !== 1
+					|| (string)$refs[0]['pid'] !== (string)$CTX->get('request.api.id') || !is_array($schema) || !isset($schema['fields'])) {
+					$error = 'The tile is shared, unavailable, or does not match the mosaic schema.';
+				} else {
+					$allowed = array();
+					foreach ((array)$schema['fields'] as $cell) {
+						if (!isset($cell['name'], $cell['type']) || !in_array($cell['type'], array('text', 'textarea', 'richtext', 'image', 'file'), true)) {
+							$error = 'This tile type contains unsupported fields.';
+							break;
+						}
+						$allowed[$cell['name']] = $cell['type'];
+					}
+					foreach ($edit['fields'] as $key => $value) {
+						if (!isset($allowed[$key]) || !is_string($value)) { $error = 'Tile fields must be known text fields with string values.'; break; }
+						if ($allowed[$key] !== 'image' && $allowed[$key] !== 'file') {
+							$value = $FUNCS->cleanXSS($value);
+							$edit['fields'][$key] = $allowed[$key] === 'richtext' ? $value : strip_tags($value);
+						}
+					}
+					if (!$error) {
+						$tile = new KWebpage((int)$records[0]['template_id'], $tid);
+						if ($tile->error) {
+							$error = 'Unable to open the tile.';
+						} else {
+							foreach ($edit['fields'] as $key => $value) {
+								if (!isset($tile->_fields[$key])) { $error = 'A tile field is unavailable.'; break; }
+								$f = $tile->_fields[$key];
+								$f->resolve_dynamic_params();
+								if ($f->not_active && !$FUNCS->resolve_active_without_form($f, $tile)) { $error = 'An inactive tile field cannot be written.'; break; }
+								if ($allowed[$key] === 'image') {
+									$tile_import = $CTX->get('api_tile_image_import');
+									$check_value = is_array($tile_import) && $tile_import['operation'] === 'edit' && $tile_import['tileField'] === $key ? $tile_import['source'] : $value;
+									$error = couch_api_image_value_error($check_value, (string)$f->data, $Config['k_append_url'].$Config['UserFilesPath'].'image/');
+									if ($error) break;
+								}
+								if ($allowed[$key] === 'file') {
+									$error = couch_api_file_value_error($value, 'file');
+									if ($error) break;
+								}
+								$f->store_posted_changes($value, 'db_persist');
+							}
+							if (!$error) {
+								$GLOBALS['api_edited_mosaic_tile'] = array('id'=>$edit['id'], 'field'=>$edit['field'], 'type'=>$edit['type']);
+								if (!empty($GLOBALS['api_import_file'])) $GLOBALS['api_import_persistence_started'] = true;
+								$errors = $tile->save('db_persist');
+								if ($errors) $error = 'Unable to save the mosaic tile.';
+								$CTX->set('api_mosaic_edit', $edit, 'global');
+							}
+						}
+						$tile->destroy();
+					}
+				}
+			}
+			if (is_array($pending) && !empty($pending)) {
+				$tpl_id = $pending['template_id'];
+				$matches = $DB->select(K_TBL_TEMPLATES, array('id'), "id='".$DB->sanitize($tpl_id)."' AND name='".$DB->sanitize($pending['template'])."' AND type='tile' AND deleted='0'");
+				if ($tpl_id <= 0 || count($matches) !== 1) {
+					$error = 'The tile template is unavailable.';
+				} else {
+					$tile = new KWebpage($tpl_id, -1);
+					if ($tile->error) {
+						$error = 'Unable to open the mosaic tile template.';
+					} else {
+						foreach ($pending['fields'] as $key => $value) {
+							if (!isset($tile->_fields[$key])) { $error = 'A tile field is unavailable.'; break; }
+							$f = $tile->_fields[$key];
+							$f->resolve_dynamic_params();
+							if ($f->not_active && !$FUNCS->resolve_active_without_form($f, $tile)) { $error = 'An inactive tile field cannot be written.'; break; }
+							$f->store_posted_changes($value, 'db_persist');
+						}
+						if (!$error) {
+							$unique = 'api-tile-'.bin2hex(random_bytes(12));
+							$tile->_fields['k_page_title']->store_posted_changes($unique);
+							$tile->_fields['k_page_name']->store_posted_changes($unique);
+							$tile->_fields['k_publish_date']->store_posted_changes($FUNCS->get_current_desktop_time());
+							$listener = function(&$insert, &$page) use ($tpl_id) {
+								if ((int)$page->tpl_id === $tpl_id) {
+									$insert['ref_count'] = 0;
+									$insert['status'] = K_MOSAIC_STATUS_ORPHAN;
+								}
+							};
+							$FUNCS->add_event_listener('alter_create_insert', $listener);
+							if (!empty($GLOBALS['api_import_file'])) $GLOBALS['api_import_persistence_started'] = true;
+							$errors = $tile->save('db_persist');
+							$FUNCS->remove_event_listener('alter_create_insert', $listener);
+							if ((int)$tile->id > 0) $GLOBALS['api_created_mosaic_tile'] = array('id'=>(string)$tile->id, 'field'=>$pending['field'], 'type'=>$pending['type']);
+							if ($errors || (int)$tile->id <= 0) {
+								$error = 'Unable to save the mosaic tile.';
+							} else {
+								$rows = array();
+								foreach ($pending['existing'] as $id) $rows[] = array('pid'=>$id);
+								$rows[] = array('pid'=>(string)$tile->id);
+								$_POST['_f_'.$pending['field'].'_sortorder'] = '';
+								$CTX->set('request.resource.postings.'.$pending['field'], $rows, 'global');
+							}
+						}
+					}
+					$tile->destroy();
+				}
+			}
+			$CTX->set('api_mosaic_append_error', $error, 'global');
+		</cms:php>
+		<cms:if api_mosaic_append_error>
+			<cms:php>http_response_code(409);</cms:php>
+			<cms:call 'api-abort' message=api_mosaic_append_error />
+		</cms:if>
 		<cms:php>if (!empty($GLOBALS['api_import_file'])) $GLOBALS['api_import_persistence_started'] = true;</cms:php>
 		<cms:db_persist
 			_masterpage=request.api.template.name
@@ -1650,11 +2407,71 @@
 			_fields=request.resource.postings
 		>
 			<cms:if k_success>
+				<cms:if api_has_mosaic_build='1'>
+					<cms:set api_build_parent_id=request.api.id scope='global' />
+					<cms:call 'api-build-mosaic' />
+					<cms:if api_build_failed='1'>
+						<cms:php>http_response_code(409);</cms:php>
+						<cms:call 'api-abort' message='Mosaic build did not complete.' />
+					</cms:if>
+				</cms:if>
 				<cms:pages masterpage=request.api.template.name id=request.api.id show_future_entries='1' show_unpublished='1'>
 					<cms:set response.message="Edited '<cms:show request.api.template.title />' record." scope='global' />
 					<cms:call 'api-build-record' />
 					<cms:put var='response.data' value=api_record scope='global' />
 					<cms:call 'api-verify-relations' />
+					<cms:call 'api-verify-mosaic-order' />
+					<cms:call 'api-verify-mosaic-build' />
+					<cms:php>
+						global $CTX;
+						if (!empty($GLOBALS['api_removed_mosaic_tile'])) {
+							$response = $CTX->get('response');
+							$response['mosaicRemove'] = $GLOBALS['api_removed_mosaic_tile'];
+							$CTX->set('response', $response, 'global');
+						}
+					</cms:php>
+					<cms:php>
+						global $CTX;
+						if (!empty($GLOBALS['api_created_mosaic_tile'])) {
+							$pending = $CTX->get('api_mosaic_append');
+							$record = $CTX->get('api_record');
+							$rows = isset($record['fields'][$pending['field']]['rows']) ? $record['fields'][$pending['field']]['rows'] : array();
+							$last = count($rows) ? end($rows) : null;
+							$verified = is_array($last) && isset($last['id'], $last['type'], $last['fields'])
+								&& (string)$last['id'] === $GLOBALS['api_created_mosaic_tile']['id'] && $last['type'] === $pending['type'];
+							foreach ($pending['fields'] as $key => $value) {
+								if (!isset($last['fields'][$key]) || $last['fields'][$key] !== $value) $verified = false;
+							}
+							$CTX->set('api_mosaic_append_verified', $verified ? '1' : '0', 'global');
+							$response = $CTX->get('response');
+							$response['mosaicAppend'] = $GLOBALS['api_created_mosaic_tile'];
+							$CTX->set('response', $response, 'global');
+						}
+					</cms:php>
+					<cms:if api_mosaic_append_verified='0'>
+						<cms:php>http_response_code(409);</cms:php>
+						<cms:call 'api-abort' message='The saved tile did not match the request.' />
+					</cms:if>
+					<cms:php>
+						global $CTX;
+						$edit = $CTX->get('api_mosaic_edit');
+						if (!empty($GLOBALS['api_edited_mosaic_tile'])) {
+							$record = $CTX->get('api_record');
+							$rows = isset($record['fields'][$edit['field']]['rows']) ? $record['fields'][$edit['field']]['rows'] : array();
+							$match = null;
+							foreach ($rows as $row) if (isset($row['id']) && (string)$row['id'] === $edit['id']) $match = $row;
+							$verified = is_array($match) && isset($match['type'], $match['fields']) && $match['type'] === $edit['type'];
+							foreach ($edit['fields'] as $key => $value) if (!isset($match['fields'][$key]) || $match['fields'][$key] !== $value) $verified = false;
+							$CTX->set('api_mosaic_edit_verified', $verified ? '1' : '0', 'global');
+							$response = $CTX->get('response');
+							$response['mosaicEdit'] = $GLOBALS['api_edited_mosaic_tile'];
+							$CTX->set('response', $response, 'global');
+						}
+					</cms:php>
+					<cms:if api_mosaic_edit_verified='0'>
+						<cms:php>http_response_code(409);</cms:php>
+						<cms:call 'api-abort' message='The saved tile did not match the request.' />
+					</cms:if>
 				</cms:pages>
 			<cms:else />
 				<cms:call 'api-abort' message="<cms:each k_error><cms:show item /><cms:if k_last_item='0'> | </cms:if></cms:each>" />
@@ -1858,6 +2675,11 @@
 		if (is_array($import) && count($import)) {
 			$response = $CTX->get('response');
 			$response['imageImport'] = $import;
+			$CTX->set('response', $response, 'global');
+		}
+		if (!empty($GLOBALS['api_mosaic_build_result'])) {
+			$response = $CTX->get('response');
+			$response['mosaicBuild'] = $GLOBALS['api_mosaic_build_result'];
 			$CTX->set('response', $response, 'global');
 		}
 	</cms:php>

@@ -167,7 +167,7 @@ curl -sS "$API_URL?q=v1-alpha/posts/edit/&amp;id=$POST_ID" \
   {"heading": "Observe", "detail": "Take a closer look."},
   {"heading": "Record", "detail": "Write down what changed."}
 ]</code></pre>
-<p>You can <a href="#repeatables">replace the whole highlights list</a> for supported text-only schemas, or <a href="#mosaics">read the mosaic's ordered blocks</a>. Mosaic writes aren't supported yet. External image URL assignment and opt-in copying into uploads are experimental; file uploads from the caller are not supported.</p>
+<p>You can <a href="#repeatables">replace the whole highlights list</a> for supported text-only schemas, or <a href="#mosaics">read, reorder, append, edit, and remove supported mosaic blocks</a>. External image URL assignment and opt-in copying into uploads are experimental. Direct multipart upload is available for Couch <code>securefile</code> fields.</p>
 
 <h2 id="reference">Ready for the grand tour?</h2>
 <p>Come on in! The rest of this page has the routes, more examples, and the important details and limitations that keep our adventures grounded.</p>
@@ -201,8 +201,8 @@ POST_ID=123  # Replace with an actual post ID before using ID examples.</code></
 <table>
     <thead><tr><th>Template</th><th>Demo fields</th><th>Current notes</th></tr></thead>
     <tbody>
-        <tr><td><code>posts.php</code></td><td><code>summary</code>, <code>image</code>, <code>gallery</code>, <code>highlights</code>, <code>content_blocks</code></td><td>Clonable posts. Summary, external image URLs, and limited highlights writes are experimental. A reverse relation is populated through the related records, rather than written directly; see below. Mosaic writes are not yet supported.</td></tr>
-        <tr><td><code>images.php</code></td><td><code>gg_image</code>, <code>gg_thumb</code>, <code>post</code></td><td>Gallery records. The <code>post</code> relation, external image URLs, and opt-in copying into uploads are experimental. Direct local upload URL assignment remains unsupported. Couch does not generate associated thumbnails from external image URLs in the installed version.</td></tr>
+        <tr><td><code>posts.php</code></td><td><code>summary</code>, <code>image</code>, <code>gallery</code>, <code>highlights</code>, <code>content_blocks</code></td><td>Clonable posts. Summary, image writes, limited highlights writes, and mosaic writes for supported text and image tiles are experimental. A reverse relation is populated through related records rather than written directly.</td></tr>
+        <tr><td><code>images.php</code></td><td><code>gg_image</code>, <code>gg_thumb</code>, <code>post</code></td><td>Gallery records. The <code>post</code> relation, local and external image URLs, and opt-in copying into uploads are experimental. Couch does not generate associated thumbnails from external image URLs in the installed version.</td></tr>
         <tr><td><code>settings.php</code></td><td><code>site_name</code>, <code>site_email</code>, <code>logo</code>, <code>favicon</code></td><td>Static template. Discovery and a local list read work; static-template writes have not been fully validated.</td></tr>
     </tbody>
 </table>
@@ -220,7 +220,8 @@ POST_ID=123  # Replace with an actual post ID before using ID examples.</code></
 <pre><code class="language-json">"123"</code></pre>
 <p>The relation preflight and persistence are not atomic against concurrent changes. If the saved relation differs from the request, the API returns HTTP 409 and warns that changes may already have been applied; read the record before retrying. The demo's single-ID relation has been tested; other cardinalities, permissions, and addon versions need more validation.</p>
 <h3>Pictures, please!</h3>
-<p>To use an externally hosted image, set <code>POST_ID</code> to a disposable post and replace the URL below with an absolute HTTP or HTTPS URL. Then run the command to save it in the <code>image</code> field. This is experimental: by default the API stores the URL without fetching or validating the file. To clear an external image field later, send an empty string. Don't send local uploads URLs or try to replace an existing local upload; those writes are currently rejected because Couch can resize or otherwise affect local files.</p>
+<p>To use an externally hosted image, set <code>POST_ID</code> to a disposable post and replace the URL below with an absolute HTTP or HTTPS URL. Then run the command to save it in the <code>image</code> field. This is experimental: by default the API stores the URL without fetching or validating the file. Send an empty string to clear the field.</p>
+<p>You may also assign a readable image URL under this site's configured <code>uploads/image/</code> directory. The API checks the path and does not copy the file. <strong>Couch can resize the referenced local file in place</strong> when saving an image field. If multiple fields reference it, they may all be affected. Use a uniquely named file when independent images are needed; file cleanup is the caller's responsibility.</p>
 <p>After the request, check <code>imageWarnings</code>. The installed Couch <code>thumbnail</code> tag and associated thumbnail generation require a file within the configured local image uploads directory, so an external URL alone will not generate a Couch thumbnail.</p>
 <pre><code class="language-bash">curl -sS "$API_URL?q=v1-alpha/posts/edit/&amp;id=$POST_ID" \
   -H "X-Couch-API-Token: $API_TOKEN" \
@@ -240,7 +241,7 @@ POST_ID=123  # Replace with an actual post ID before using ID examples.</code></
 <h3 id="image-import-heading">Bring an image into Couch uploads</h3>
 <p>Here's a fun one: give the API an image URL and it can bring a local copy into Couch's uploads directory for you. First, ask your site administrator to add the exact allowed source hostnames to <code>couch/config.php</code>. Replace these example hostnames with your own, separated by pipes, without schemes or paths:</p>
 <pre><code class="language-php">define( 'K_API_IMAGE_FETCH_HOSTS', 'images.example.com|assets.example.org' );</code></pre>
-<p>Next, set <code>POST_ID</code> to a disposable post whose image field doesn't contain a local upload. Replace the example URL with an HTTPS URL from an allowed host. In <code>image_imports</code>, use the image field name as the key and choose a directory relative to Couch's <code>uploads/image/</code> directory. Then run the request:</p>
+<p>Next, set <code>POST_ID</code> to a disposable post. Replace the example URL with an HTTPS URL from an allowed host. In <code>image_imports</code>, use the image field name as the key and choose a directory relative to Couch's <code>uploads/image/</code> directory. Then run the request:</p>
 <pre><code class="language-bash">curl -sS "$API_URL?q=v1-alpha/posts/edit/&amp;id=$POST_ID" \
   -H "X-Couch-API-Token: $API_TOKEN" \
   -H 'Content-Type: application/json' \
@@ -257,7 +258,22 @@ POST_ID=123  # Replace with an actual post ID before using ID examples.</code></
   }
 }</code></pre>
 <p>Imports are experimental and limited to one image per request. The source must use HTTPS on port 443 and an exact allowlisted host resolving only to public IPv4 addresses; redirects are rejected. JPEG, PNG, GIF, and WebP images are accepted up to 10 MiB and 16 megapixels. The destination may be empty for the image uploads root, or up to eight slash-separated directory names using letters, numbers, underscores, and hyphens. Directories are created as needed; filenames are random and existing files are not overwritten. The site’s upload directory must be writable and protected from untrusted local filesystem changes.</p>
-<p>Couch may resize the new local copy during saving. Thumbnail generation depends on the field configuration and installed image-processing support; inspect the saved record. If saving fails after persistence starts, the copied file may remain: an API error will report its <code>imageImport</code> details when possible. Inspect the record and file before cleanup. Existing local image fields cannot currently be replaced via this API.</p>
+<p>Couch may resize the new local copy during saving. Thumbnail generation depends on the field configuration and installed image-processing support; inspect the saved record. If saving fails after persistence starts, the copied file may remain: an API error will report its <code>imageImport</code> details when possible. Inspect the record and file before cleanup.</p>
+<h3>Import first, use later</h3>
+<p>To fetch one image without saving a record, POST an allowlisted HTTPS URL and an upload-image-relative directory. The response's <code>data.url</code> can be assigned to local image fields or used in a later mosaic build:</p>
+<pre><code class="language-bash">curl -sS "$API_URL?q=v1-alpha/import/image/" \
+  -H "X-Couch-API-Token: $API_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"url":"https://images.example.com/photo.jpg","directory":"posts/2026"}' \
+  | jq '.data'</code></pre>
+<p>Each request imports one image using the same hostname, HTTPS, network, size, and decoding restrictions as field imports. The file is saved without creating a content record; Couch may later resize it in place when it is assigned to a field. Files not used by records are not automatically cleaned up.</p>
+<p>For ordinary files, configure a separate <code>K_API_FILE_FETCH_HOSTS</code> pipe-separated allowlist and use the distinct file endpoint:</p>
+<pre><code class="language-bash">curl -sS "$API_URL?q=v1-alpha/import/file/" \
+  -H "X-Couch-API-Token: $API_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"url":"https://files.example.com/document.pdf","directory":"secure/documents"}' \
+  | jq '.data'</code></pre>
+<p>Your web server must enforce the <code>secure/</code> directory's access rules. The response gives the authenticated caller the physical URL, not a cloaked download link. Verify protection independently before relying on it.</p>
 </section>
 
 <h2 id="routes">Choose your own route</h2>
@@ -267,6 +283,9 @@ POST_ID=123  # Replace with an actual post ID before using ID examples.</code></
     <tbody>
         <tr><td><code>v1-alpha/index/</code></td><td>API overview.</td></tr>
         <tr><td><code>v1-alpha/templates/</code></td><td>List registered templates and basic field metadata, including clonable and gallery flags.</td></tr>
+        <tr><td><code>v1-alpha/import/image/</code></td><td>Import one allowlisted image without creating a content record.</td></tr>
+        <tr><td><code>v1-alpha/import/file/</code></td><td>Import one allowlisted file without creating a content record.</td></tr>
+        <tr><td><code>v1-alpha/posts/securefile/</code></td><td>Upload an attachment to a <code>securefile</code> field on an existing record, when enabled.</td></tr>
         <tr><td><code>v1-alpha/posts/doc/</code></td><td>Inspect post fields, tile schemas, and capabilities.</td></tr>
         <tr><td><code>v1-alpha/posts/</code></td><td>List posts; pass <code>id</code> in the query string to select one.</td></tr>
         <tr><td><code>v1-alpha/posts/create/</code></td><td>Create a post from a JSON POST body.</td></tr>
@@ -461,7 +480,58 @@ curl -sS "$API_URL?q=v1-alpha/posts/&amp;id=$POST_ID" \
   {"id": "456", "type": "text_block", "label": "Text block",
    "fields": {"heading": "A closer look", "body": "&lt;p&gt;More detail.&lt;/p&gt;"}}
 ]</code></pre>
-<p>Tile IDs are observed Couch page IDs, not a promise that tiles can never be shared or that IDs survive every clone or lifecycle operation. <strong>Mosaic writes are not supported.</strong> Do not attempt to edit tile IDs or relations directly.</p>
+<h3>Give those tiles a shuffle</h3>
+<p>To reorder existing tiles, first read the mosaic rows above and note every returned tile <code>id</code>. Then send the complete list of those IDs, as strings, in the order you want. Replace the example IDs with IDs belonging to the same record and mosaic:</p>
+<pre><code class="language-bash">curl -sS "$API_URL?q=v1-alpha/posts/edit/&amp;id=$POST_ID" \
+  -H "X-Couch-API-Token: $API_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"content_blocks":["789","456"]}' \
+  | jq '.data.fields.content_blocks.rows'</code></pre>
+<p>That's a reorder, not a replacement: include every existing tile exactly once. The API rejects missing, duplicate, unknown, or extra IDs. You can reorder up to 100 tiles on an existing record. An empty array is accepted only for a mosaic that is already empty. Omit the mosaic field to leave it unchanged.</p>
+<p>Tile IDs are Couch page IDs and tiles can be shared; don't directly edit their database records. The API verifies the saved order in the response, but a mismatch can be reported after changes have already been applied. Read the record before retrying. Reordering has been tested on disposable tiles in the local CouchCMS 2.4 setup.</p>
+<h3>Add a text block</h3>
+<p>To append one new tile, use its type name from the template documentation and supply every field. Tile types made of text, textarea, richtext, image, and file fields are supported; image and file values can be external HTTP(S) URLs, validated local upload URLs, or empty. This example uses the demo's <code>text_block</code>:</p>
+<pre><code class="language-bash">curl -sS "$API_URL?q=v1-alpha/posts/edit/&amp;id=$POST_ID" \
+  -H "X-Couch-API-Token: $API_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"content_blocks":{"append":{"type":"text_block","fields":{"heading":"Hello!","body":"&lt;p&gt;A new block.&lt;/p&gt;"}}}}' \
+  | jq '{mosaicAppend, blocks: .data.fields.content_blocks.rows}'</code></pre>
+<p>The response includes the new tile ID in <code>mosaicAppend</code>. One append per request is supported, on existing records with fewer than 100 tiles. Text is sanitized like other API writes. Admin-form validation and every possible tile configuration are not guaranteed. Existing tiles cannot yet be attached or shared through the API.</p>
+<p>Creating and attaching a tile are separate saves. If a handled error occurs after creation, the error response includes <code>mosaicAppend</code> with the tile ID. Changes may already have happened: inspect the parent and tile before retrying or cleaning up. Unexpected Couch failures can still interrupt the JSON response.</p>
+<h3>Polish an existing block</h3>
+<p>Read the mosaic first and replace <code>456</code> with the ID of a tile belonging to this record. Send only the fields you want to change:</p>
+<pre><code class="language-bash">curl -sS "$API_URL?q=v1-alpha/posts/edit/&amp;id=$POST_ID" \
+  -H "X-Couch-API-Token: $API_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"content_blocks":{"edit":{"id":"456","fields":{"heading":"A fresh heading"}}}}' \
+  | jq '{mosaicEdit, blocks: .data.fields.content_blocks.rows}'</code></pre>
+<p>A tile edit must be the only posted content field (plus optional <code>image_imports</code>). It supports tile types containing text, image, and file fields and rejects tiles with more than one reference, so a shared tile is not deliberately changed for another record. Image and file writes accept external HTTP(S) URLs, validated local upload URLs, or an empty string; local image files can be changed in place by Couch. This check is not a concurrency guarantee. The response includes <code>mosaicEdit</code>; if a handled error occurs after the tile save starts, inspect the record before retrying because the tile may already have changed.</p>
+<h3>Import a tile image</h3>
+<p>To copy an image into uploads when appending or editing a tile, use the same allowlisted HTTPS import rules as ordinary image fields. Name the tile field using <code>mosaic_field.image_field</code> in <code>image_imports</code>:</p>
+<pre><code class="language-bash">curl -sS "$API_URL?q=v1-alpha/posts/edit/&amp;id=$POST_ID" \
+  -H "X-Couch-API-Token: $API_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"content_blocks":{"append":{"type":"image_block","fields":{"image":"https://images.example.com/photo.jpg","caption":"A photo"}}},"image_imports":{"content_blocks.image":"posts/2026"}}' \
+  | jq '{mosaicAppend, imageImport, blocks: .data.fields.content_blocks.rows}'</code></pre>
+<p>Replace the URL with one from a configured <code>K_API_IMAGE_FETCH_HOSTS</code> hostname. One image import is supported per request. An edit uses the same <code>image_imports</code> key with the <code>edit</code> form above. If saving fails after persistence begins, a copied file or tile may remain; inspect <code>imageImport</code>, the tile and the parent before retrying.</p>
+<h3>Remove a block</h3>
+<p><strong>Removal can permanently delete tile content.</strong> Replace <code>456</code> with the ID of an existing supported tile in this mosaic, and send no other fields:</p>
+<pre><code class="language-bash">curl -sS "$API_URL?q=v1-alpha/posts/edit/&amp;id=$POST_ID" \
+  -H "X-Couch-API-Token: $API_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"content_blocks":{"remove":"456"}}' \
+  | jq '{mosaicRemove, blocks: .data.fields.content_blocks.rows}'</code></pre>
+<p>Couch detaches the tile and updates its reference count. If it becomes unreferenced, Couch's mosaic garbage collector can delete the tile page later. Associated files may be affected or left behind; this API does not garbage-collect unused images. Do not use this as an archive or expect undo. Shared tiles may remain attached elsewhere. Tiles containing unsupported field types remain blocked. A handled failure after the parent save begins includes <code>mosaicRemove</code>; inspect the parent before retrying.</p>
+<p>During template discovery, the API validates the mosaic schema format it understands. An invalid or unsupported schema returns HTTP 503 instead of proceeding with incomplete metadata; because discovery covers multiple visible templates, this can affect other routes too. Check the site's installed mosaic addon and template configuration before retrying. This validation does not replace a security review of Couch or its addons.</p>
+<h3>Build several blocks at once</h3>
+<p>A <code>build</code> array creates 1–50 new tiles in order. It works when creating a parent record or editing an existing one. Each tile supplies its type and all its supported text, textarea, richtext, or image fields; images use external URLs. For example, to create a new post with two blocks:</p>
+<pre><code class="language-bash">curl -sS "$API_URL?q=v1-alpha/posts/create/" \
+  -H "X-Couch-API-Token: $API_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"k_page_title":"Built post","k_page_name":"built-post","content_blocks":{"build":[{"type":"text_block","fields":{"heading":"First","body":"&lt;p&gt;Hello&lt;/p&gt;"}},{"type":"image_block","fields":{"image":"https://example.com/photo.jpg","caption":"Second"}}]}}' \
+  | jq '{mosaicBuild, data}'</code></pre>
+<p>For an existing post, use the same <code>build</code> object on the edit route. It appends by default; add <code>"position": 0</code> to insert at the beginning, or another zero-based position up to the existing tile count. The resulting mosaic is limited to 100 tiles. Build supports one mosaic field per request and cannot be combined with <code>image_imports</code>; instead, import images beforehand and pass their returned local URLs. Nested mosaics within tiles are not supported.</p>
+<p>The API creates the parent first, creates tile pages through nested Couch persistence, then attaches the successful tiles in order. <code>mosaicBuild</code> reports the parent ID, created tile IDs with their input indexes, failures, and whether the attachment save succeeded. A handled failure returns HTTP 409 and may leave a parent or tiles saved; successfully created tiles may still be attached. Inspect the result and parent before retrying. Unexpected Couch failures may bypass the JSON response.</p>
 
 <h2 id="errors">A few important guardrails</h2>
 <p>Even the best adventures have guardrails. Inspect the HTTP status as well as the JSON <code>success</code> and <code>message</code>. API-generated aborts default to 400, including a missing required ID; a missing or invalid token returns 401, unknown routes or nonexistent IDs can return 404, and wrong write methods 405. Couch or addon failures can still bypass the JSON error format.</p>
@@ -471,8 +541,12 @@ curl -i "$API_URL?q=v1-alpha/templates/"</code></pre>
     <li>The intended access baseline is what a Couch administrator can access. Template discovery is capped at administrator level; ID reads and list candidates are checked against Couch's inherited page/folder access level. Field, action, and other permission rules are incomplete. Do not assume the API currently matches Couch admin permissions.</li>
     <li>A token does not create a Couch admin user. Couch persistence may still use the current session's actual access level, so token-only writes to restricted content can fail even when a Couch administrator could perform them. Other administrative action rules still need review.</li>
     <li>Deletion returns HTTP 409 if a page has drafts. Gallery record deletion is temporarily blocked with HTTP 409: the installed Couch version can unlink a gallery image and its thumbnails without checking for other references, and that file removal occurs after its database commit. The blocked response includes the still-existing record in <code>data</code>, including its image, thumbnail, and direct relation field values when available. It is not a reverse-reference report and does not prove an asset is unused. Draft checks and deletion are not currently guaranteed atomic against concurrent changes.</li>
-    <li>Uploading file bytes, direct local image assignment, file-field assignment, direct reverse-relation writes, and mosaic writes are not supported. External image URL writes, allowlisted image imports, and ordinary relation writes are experimental; some field types and static-template operations remain unverified.</li>
-    <li>Response shapes and capability reporting are experimental. Nonempty mosaics have been checked in list responses but not yet in create/edit readbacks.</li>
+    <li>Regular <code>file</code> fields accept external HTTP(S) URLs and readable local URLs under <code>uploads/file/</code>, including its <code>secure/</code> subdirectory. File fields inside mosaics are also supported experimentally. A URL in <code>secure/</code> is only protected if the web server enforces the directory's access rules; use Couch's cloaked-link mechanism as appropriate.</li>
+    <li>Standalone <code>POST v1-alpha/import/file/</code> accepts the same <code>{"url":"…","directory":"…"}</code> shape as image imports, but uses a separate <code>K_API_FILE_FETCH_HOSTS</code> pipe-separated hostname allowlist. It accepts up to 10 MiB of PDF, TXT, CSV, JPEG, PNG, GIF, or WebP when the URL extension and detected MIME type match. These checks are not a comprehensive content-security guarantee. Use <code>secure/…</code> as the destination for a protected-directory file, and verify that the web server actually blocks direct access; the presence of an <code>.htaccess</code> file alone does not prove enforcement. The API returns the physical URL to the authenticated caller, not a cloaked download link.</li>
+    <li>Couch <code>securefile</code> attachment uploads are experimental. The addon stores attachments separately from <code>uploads/file/secure/</code>; the local demo server served a physical attachment URL without authentication. Web-server configuration determines whether direct access is blocked, so verify it before treating attachments as confidential.</li>
+    <li>To upload a <code>securefile</code> to an existing record, POST multipart data with one file named <code>file</code> to <code>v1-alpha/posts/securefile/&amp;id=123&amp;field=attachment</code>, replacing the template, ID, and field name. Couch's native attachment handler applies the field's extension and size restrictions. The response returns attachment metadata, not a public download URL. Replacing a field can orphan its previous attachment; this endpoint does not yet provide attachment download links or clearing. Couch's addon also performs a global cleanup of attachments orphaned for over six hours during a save. The API refuses to start if it detects such attachments, though that check is not atomic.</li>
+    <li>File-byte uploads to ordinary <code>file</code> fields, direct reverse-relation writes, attaching existing mosaic tiles, sharing, and writes to tiles with unsupported field types are not supported. Mosaic writes with supported text, file, and image fields, allowlisted file and image imports, and ordinary relation writes are experimental.</li>
+    <li>Response shapes and capability reporting are experimental. Mosaic creation and bulk placement support one level of new tiles, not nested mosaics or bulk image imports.</li>
     <li>Do not assume a failed Couch/addon operation is always atomic or returns JSON. Use backups and disposable test content.</li>
 </ul>
 </body>

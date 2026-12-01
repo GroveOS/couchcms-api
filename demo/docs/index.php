@@ -89,7 +89,7 @@ printf '\n' &gt;&amp;2</code></pre>
 
 <h2 id="discover">First, let's meet your content!</h2>
 <p>A Couch <strong>template</strong> describes a kind of content; a <strong>page</strong> is a record of that kind. Let's ask the API to introduce its visible, registered templates:</p>
-<pre><code class="language-bash">curl -sS "$API_URL?q=v0.9-beta/templates/" \
+<pre><code class="language-bash">curl -sS "$API_URL?q=v1-alpha/templates/" \
   -H "X-Couch-API-Token: $API_TOKEN" \
   | jq '[.data[] | {name, title, is_clonable, is_gallery}]'</code></pre>
 <p class="example-output">Example output (some templates omitted):</p>
@@ -98,7 +98,7 @@ printf '\n' &gt;&amp;2</code></pre>
   {"name": "images.php", "title": "Images", "is_clonable": "1", "is_gallery": "1"}
 ]</code></pre>
 <p>There they are! Here, <code>posts.php</code> becomes the <code>posts</code> route. Curious what a post can contain? Let's peek at its field documentation:</p>
-<pre><code class="language-bash">curl -sS "$API_URL?q=v0.9-beta/posts/doc/" \
+<pre><code class="language-bash">curl -sS "$API_URL?q=v1-alpha/posts/doc/" \
   -H "X-Couch-API-Token: $API_TOKEN" \
   | jq '[.data.fields[] | {name, type, capabilities}]'</code></pre>
 <p class="example-output">Example output (one field shown):</p>
@@ -110,7 +110,7 @@ printf '\n' &gt;&amp;2</code></pre>
 
 <h2 id="first-posts">Fetch! Good API.</h2>
 <p>Run this request to bring back up to two posts. In the response, look inside <code>data</code> for the records, then inside each record's <code>fields</code> for its custom content.</p>
-<pre><code class="language-bash">curl -sS "$API_URL?q=v0.9-beta/posts/&amp;limit=2" \
+<pre><code class="language-bash">curl -sS "$API_URL?q=v1-alpha/posts/&amp;limit=2" \
   -H "X-Couch-API-Token: $API_TOKEN" \
   | jq '{data, hasMore, nextOffset}'</code></pre>
 <p class="example-output">Example output (record fields shortened):</p>
@@ -124,14 +124,14 @@ printf '\n' &gt;&amp;2</code></pre>
 }</code></pre>
 <p>Ooh, see an interesting ID? Replace <code>123</code> below with that record's ID to fetch it. A single-ID read still returns an array, so <code>.data[0]</code> picks out its first item.</p>
 <pre><code class="language-bash">POST_ID=123  # Replace with an ID from your own response.
-curl -sS "$API_URL?q=v0.9-beta/posts/&amp;id=$POST_ID" \
+curl -sS "$API_URL?q=v1-alpha/posts/&amp;id=$POST_ID" \
   -H "X-Couch-API-Token: $API_TOKEN" \
   | jq '.data[0]'</code></pre>
 <p>If <code>hasMore</code> is true, pass the returned <code>nextOffset</code> as <code>offset</code> to continue; don't assume it equals the previous offset plus the limit. There's more on <a href="#get">pagination and filters below</a>.</p>
 
 <h2 id="make-post">Let's make something!</h2>
 <p>Ready to write? <strong>Use a disposable record on a development site.</strong> Choose a unique slug for <code>k_page_name</code>, put it in the JSON below, and run the command to create a post with a title and summary. The <code>Content-Type</code> header tells the API that <code>-d</code> contains JSON.</p>
-<pre><code class="language-bash">curl -sS "$API_URL?q=v0.9-beta/posts/create/" \
+<pre><code class="language-bash">curl -sS "$API_URL?q=v1-alpha/posts/create/" \
   -H "X-Couch-API-Token: $API_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"k_page_title":"My API experiment","k_page_name":"my-api-experiment","summary":"&lt;p&gt;Hello from the API!&lt;/p&gt;"}' \
@@ -148,7 +148,7 @@ curl -sS "$API_URL?q=v0.9-beta/posts/&amp;id=$POST_ID" \
 }</code></pre>
 <p>Ta-da! Copy the <strong>returned</strong> <code>data.id</code> into <code>POST_ID</code>, then give the summary a little makeover. Other custom fields you omit are left unchanged.</p>
 <pre><code class="language-bash">POST_ID=123  # Replace with the disposable post's actual data.id.
-curl -sS "$API_URL?q=v0.9-beta/posts/edit/&amp;id=$POST_ID" \
+curl -sS "$API_URL?q=v1-alpha/posts/edit/&amp;id=$POST_ID" \
   -H "X-Couch-API-Token: $API_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"summary":"&lt;p&gt;Now with an update.&lt;/p&gt;"}' \
@@ -159,7 +159,7 @@ curl -sS "$API_URL?q=v0.9-beta/posts/edit/&amp;id=$POST_ID" \
 
 <h2 id="structured-content">There's more inside!</h2>
 <p>A post can have ordered <strong>repeatable regions</strong> and <strong>content blocks</strong> (a mosaic). Our demo calls its repeatable region <code>highlights</code>. Set <code>POST_ID</code> to a post you'd like to inspect, then run this command to see its highlights:</p>
-<pre><code class="language-bash">curl -sS "$API_URL?q=v0.9-beta/posts/&amp;id=$POST_ID" \
+<pre><code class="language-bash">curl -sS "$API_URL?q=v1-alpha/posts/&amp;id=$POST_ID" \
   -H "X-Couch-API-Token: $API_TOKEN" \
   | jq '.data[0].fields.highlights'</code></pre>
 <p class="example-output">Example output, if the post has highlights:</p>
@@ -197,7 +197,7 @@ POST_ID=123  # Replace with an actual post ID before using ID examples.</code></
 <p>These examples use <code>jq</code> to prepare and format JSON. Treat sample create, edit, and delete commands as destructive: use disposable content and substitute real IDs.</p>
 
 <h2 id="models">Meet the demo's cast of characters</h2>
-<p>Start with the demo templates below, or call <code>v0.9-beta/templates/</code> to discover your own. The API finds <em>registered</em> templates, not every PHP file on disk, and currently exposes only visible, ordinary templates at or below Couch's administrator access level. To build a route, use the PHP filename without <code>.php</code>; if two templates have the same basename, resolve the ambiguity before using that route.</p>
+<p>Start with the demo templates below, or call <code>v1-alpha/templates/</code> to discover your own. The API finds <em>registered</em> templates, not every PHP file on disk, and currently exposes only visible, ordinary templates at or below Couch's administrator access level. To build a route, use the PHP filename without <code>.php</code>; if two templates have the same basename, resolve the ambiguity before using that route.</p>
 <table>
     <thead><tr><th>Template</th><th>Demo fields</th><th>Current notes</th></tr></thead>
     <tbody>
@@ -211,7 +211,7 @@ POST_ID=123  # Replace with an actual post ID before using ID examples.</code></
 <p>A post's <code>gallery</code> is a reverse view of image records whose <code>post</code> relation points to it. Make the post, grab its returned <code>data.id</code>, then create or update records in <code>images.php</code> with that ID in their <code>post</code> field. Couch builds the reverse view from those links&mdash;no need to write the <code>gallery</code> field itself. Teamwork!</p>
 <p>You can now write supported relation fields experimentally. Supply page IDs as strings, either one ID (for example <code>"123"</code>), a comma-separated string, or an array of ID strings; page names aren't accepted. The API checks target visibility, access, and the installed addon's relation constraints before saving, then checks the readback. Invalid targets and cardinality violations are rejected. Omit the field to leave it unchanged; use an empty array or empty string to clear it. Up to 100 IDs are accepted; a <code>has='one'</code> field accepts at most one.</p>
 <p>Let's try a link! Set <code>POST_ID</code> to an existing post's ID and replace <code>gallery-example</code> with a unique slug. Then run this command to create an <strong>image-less</strong> gallery record linked to the post. Use a disposable development site: gallery deletion through the API is currently blocked, so cleaning up this empty example requires Couch admin.</p>
-<pre><code class="language-bash">curl -sS "$API_URL?q=v0.9-beta/images/create/" \
+<pre><code class="language-bash">curl -sS "$API_URL?q=v1-alpha/images/create/" \
   -H "X-Couch-API-Token: $API_TOKEN" \
   -H 'Content-Type: application/json' \
   -d "$(jq -n --arg post "$POST_ID" '{k_page_title: "Gallery example", k_page_name: "gallery-example", post: $post}')" \
@@ -222,7 +222,7 @@ POST_ID=123  # Replace with an actual post ID before using ID examples.</code></
 <h3>Pictures, please!</h3>
 <p>To use an externally hosted image, set <code>POST_ID</code> to a disposable post and replace the URL below with an absolute HTTP or HTTPS URL. Then run the command to save it in the <code>image</code> field. This is experimental: by default the API stores the URL without fetching or validating the file. To clear an external image field later, send an empty string. Don't send local uploads URLs or try to replace an existing local upload; those writes are currently rejected because Couch can resize or otherwise affect local files.</p>
 <p>After the request, check <code>imageWarnings</code>. The installed Couch <code>thumbnail</code> tag and associated thumbnail generation require a file within the configured local image uploads directory, so an external URL alone will not generate a Couch thumbnail.</p>
-<pre><code class="language-bash">curl -sS "$API_URL?q=v0.9-beta/posts/edit/&amp;id=$POST_ID" \
+<pre><code class="language-bash">curl -sS "$API_URL?q=v1-alpha/posts/edit/&amp;id=$POST_ID" \
   -H "X-Couch-API-Token: $API_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"image":"https://example.com/photo.jpg"}' \
@@ -241,7 +241,7 @@ POST_ID=123  # Replace with an actual post ID before using ID examples.</code></
 <p>Here's a fun one: give the API an image URL and it can bring a local copy into Couch's uploads directory for you. First, ask your site administrator to add the exact allowed source hostnames to <code>couch/config.php</code>. Replace these example hostnames with your own, separated by pipes, without schemes or paths:</p>
 <pre><code class="language-php">define( 'K_API_IMAGE_FETCH_HOSTS', 'images.example.com|assets.example.org' );</code></pre>
 <p>Next, set <code>POST_ID</code> to a disposable post whose image field doesn't contain a local upload. Replace the example URL with an HTTPS URL from an allowed host. In <code>image_imports</code>, use the image field name as the key and choose a directory relative to Couch's <code>uploads/image/</code> directory. Then run the request:</p>
-<pre><code class="language-bash">curl -sS "$API_URL?q=v0.9-beta/posts/edit/&amp;id=$POST_ID" \
+<pre><code class="language-bash">curl -sS "$API_URL?q=v1-alpha/posts/edit/&amp;id=$POST_ID" \
   -H "X-Couch-API-Token: $API_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"image":"https://images.example.com/photo.jpg","image_imports":{"image":"posts/2026"}}' \
@@ -265,13 +265,13 @@ POST_ID=123  # Replace with an actual post ID before using ID examples.</code></
 <table>
     <thead><tr><th>Route</th><th>Purpose</th></tr></thead>
     <tbody>
-        <tr><td><code>v0.9-beta/index/</code></td><td>API overview.</td></tr>
-        <tr><td><code>v0.9-beta/templates/</code></td><td>List registered templates and basic field metadata, including clonable and gallery flags.</td></tr>
-        <tr><td><code>v0.9-beta/posts/doc/</code></td><td>Inspect post fields, tile schemas, and capabilities.</td></tr>
-        <tr><td><code>v0.9-beta/posts/</code></td><td>List posts; pass <code>id</code> in the query string to select one.</td></tr>
-        <tr><td><code>v0.9-beta/posts/create/</code></td><td>Create a post from a JSON POST body.</td></tr>
-        <tr><td><code>v0.9-beta/posts/edit/</code></td><td>Update a post; pass its <code>id</code> in the query string.</td></tr>
-        <tr><td><code>v0.9-beta/posts/delete/</code></td><td>Delete a post by query-string <code>id</code>. This is destructive and is rejected if drafts exist.</td></tr>
+        <tr><td><code>v1-alpha/index/</code></td><td>API overview.</td></tr>
+        <tr><td><code>v1-alpha/templates/</code></td><td>List registered templates and basic field metadata, including clonable and gallery flags.</td></tr>
+        <tr><td><code>v1-alpha/posts/doc/</code></td><td>Inspect post fields, tile schemas, and capabilities.</td></tr>
+        <tr><td><code>v1-alpha/posts/</code></td><td>List posts; pass <code>id</code> in the query string to select one.</td></tr>
+        <tr><td><code>v1-alpha/posts/create/</code></td><td>Create a post from a JSON POST body.</td></tr>
+        <tr><td><code>v1-alpha/posts/edit/</code></td><td>Update a post; pass its <code>id</code> in the query string.</td></tr>
+        <tr><td><code>v1-alpha/posts/delete/</code></td><td>Delete a post by query-string <code>id</code>. This is destructive and is rejected if drafts exist.</td></tr>
     </tbody>
 </table>
 <p>To work with another registered template, replace <code>posts</code> in a supported route with that template's route name. Look for the result in the JSON response's <code>data</code>: lists return an array, while create and edit return one record. Even when you select a single ID through the list route, look for it inside that array.</p>
@@ -295,62 +295,62 @@ POST_ID=123  # Replace with an actual post ID before using ID examples.</code></
 <h2 id="get">More ways to say “show me!”</h2>
 <p>Ready for a few more peeks? Choose an example below, keep the token header in place, and replace <code>POST_ID</code> where needed. Put the route and filters in the URL, and URL-encode query values when necessary.</p>
 <pre><code class="language-bash"># Discover routes and registered templates.
-curl -sS "$API_URL?q=v0.9-beta/index/" \
+curl -sS "$API_URL?q=v1-alpha/index/" \
   -H "X-Couch-API-Token: $API_TOKEN" \
   | jq
-curl -sS "$API_URL?q=v0.9-beta/templates/" \
+curl -sS "$API_URL?q=v1-alpha/templates/" \
   -H "X-Couch-API-Token: $API_TOKEN" \
   | jq
 
 # Inspect post fields, their capabilities, and repeatable/mosaic schemas.
-curl -sS "$API_URL?q=v0.9-beta/posts/doc/" \
+curl -sS "$API_URL?q=v1-alpha/posts/doc/" \
   -H "X-Couch-API-Token: $API_TOKEN" \
   | jq '.data.fields'
 
 # List posts, then fetch the post selected by POST_ID.
-curl -sS "$API_URL?q=v0.9-beta/posts/&amp;limit=2" \
+curl -sS "$API_URL?q=v1-alpha/posts/&amp;limit=2" \
   -H "X-Couch-API-Token: $API_TOKEN" \
   | jq
-curl -sS "$API_URL?q=v0.9-beta/posts/&amp;id=$POST_ID" \
+curl -sS "$API_URL?q=v1-alpha/posts/&amp;id=$POST_ID" \
   -H "X-Couch-API-Token: $API_TOKEN" \
   | jq '.data[0]'
 
 # Discover gallery image fields and inspect existing image records.
-curl -sS "$API_URL?q=v0.9-beta/images/doc/" \
+curl -sS "$API_URL?q=v1-alpha/images/doc/" \
   -H "X-Couch-API-Token: $API_TOKEN" \
   | jq '.data.fields'
-curl -sS "$API_URL?q=v0.9-beta/images/&amp;limit=10" \
+curl -sS "$API_URL?q=v1-alpha/images/&amp;limit=10" \
   -H "X-Couch-API-Token: $API_TOKEN" \
   | jq
 
 # Inspect the static settings template and its current page.
-curl -sS "$API_URL?q=v0.9-beta/settings/doc/" \
+curl -sS "$API_URL?q=v1-alpha/settings/doc/" \
   -H "X-Couch-API-Token: $API_TOKEN" \
   | jq '.data.fields'
-curl -sS "$API_URL?q=v0.9-beta/settings/" \
+curl -sS "$API_URL?q=v1-alpha/settings/" \
   -H "X-Couch-API-Token: $API_TOKEN" \
   | jq</code></pre>
 <p>The local demo may have no gallery image records even though the template is registered. Ordinary lists exclude unpublished pages and, unless requested otherwise, future entries. An ID read includes future and unpublished pages available to the API. These access rules are still under review.</p>
 
 <h3>One delightful page at a time</h3>
 <pre><code class="language-bash"># Request the first page of two records.
-curl -sS "$API_URL?q=v0.9-beta/posts/&amp;limit=2&amp;offset=0" \
+curl -sS "$API_URL?q=v1-alpha/posts/&amp;limit=2&amp;offset=0" \
   -H "X-Couch-API-Token: $API_TOKEN" \
   | jq
 
 # Use the first response's nextOffset when hasMore is true.
 NEXT_OFFSET=2  # Replace with the returned nextOffset.
-curl -sS "$API_URL?q=v0.9-beta/posts/&amp;limit=2&amp;offset=$NEXT_OFFSET" \
+curl -sS "$API_URL?q=v1-alpha/posts/&amp;limit=2&amp;offset=$NEXT_OFFSET" \
   -H "X-Couch-API-Token: $API_TOKEN" \
   | jq
 
 # Request future entries and ascending order.
-curl -sS "$API_URL?q=v0.9-beta/posts/&amp;future_entries=1&amp;order=asc" \
+curl -sS "$API_URL?q=v1-alpha/posts/&amp;future_entries=1&amp;order=asc" \
   -H "X-Couch-API-Token: $API_TOKEN" \
   | jq
 
 # Experimental exact custom-field filter.
-curl -sS "$API_URL?q=v0.9-beta/posts/&amp;where=summary.eq.__not_present__" \
+curl -sS "$API_URL?q=v1-alpha/posts/&amp;where=summary.eq.__not_present__" \
   -H "X-Couch-API-Token: $API_TOKEN" \
   | jq</code></pre>
 <p>Choose a <code>limit</code> from 1 to 100 (the default is 10) and a non-negative <code>offset</code>. After each request, check <code>hasMore</code>. If it's true, copy the returned <code>nextOffset</code> into the next request's <code>offset</code>; don't simply add the limit, because inaccessible candidates can be skipped. Stop when <code>hasMore</code> is false and <code>nextOffset</code> is null. The API scans at most 1,000 matching candidate IDs per request, reports your requested page size as <code>paginateLimit</code>, and does not return exact total counts.</p>
@@ -360,36 +360,36 @@ curl -sS "$API_URL?q=v0.9-beta/posts/&amp;where=summary.eq.__not_present__" \
 <h2 id="post">Let's make some changes</h2>
 <p>Time to put those records to work! Send JSON directly with <code>-d</code>. For dynamic field values, use a JSON encoder such as <code>jq --arg</code> rather than interpolating raw strings.</p>
 <pre><code class="language-bash"># Discover templates and read a post without an admin cookie.
-curl -sS "$API_URL?q=v0.9-beta/templates/" \
+curl -sS "$API_URL?q=v1-alpha/templates/" \
   -H "X-Couch-API-Token: $API_TOKEN" \
   | jq
-curl -sS "$API_URL?q=v0.9-beta/posts/&amp;id=$POST_ID" \
+curl -sS "$API_URL?q=v1-alpha/posts/&amp;id=$POST_ID" \
   -H "X-Couch-API-Token: $API_TOKEN" \
   | jq '.data[0]'
 
 # Create a disposable post.
-curl -sS "$API_URL?q=v0.9-beta/posts/create/" \
+curl -sS "$API_URL?q=v1-alpha/posts/create/" \
   -H "X-Couch-API-Token: $API_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"k_page_title":"My API experiment","k_page_name":"my-api-experiment","summary":"&lt;p&gt;Hello from the API!&lt;/p&gt;"}' \
   | jq
 
 # Use the returned data.id as POST_ID. Update only the summary.
-curl -sS "$API_URL?q=v0.9-beta/posts/edit/&amp;id=$POST_ID" \
+curl -sS "$API_URL?q=v1-alpha/posts/edit/&amp;id=$POST_ID" \
   -H "X-Couch-API-Token: $API_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"summary":"&lt;p&gt;Now with an update.&lt;/p&gt;"}' \
   | jq
 
 # Clear the summary with an explicit empty value.
-curl -sS "$API_URL?q=v0.9-beta/posts/edit/&amp;id=$POST_ID" \
+curl -sS "$API_URL?q=v1-alpha/posts/edit/&amp;id=$POST_ID" \
   -H "X-Couch-API-Token: $API_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"summary":""}' \
   | jq
 
 # Delete ONLY a disposable post. This cannot be undone by the API.
-curl -sS "$API_URL?q=v0.9-beta/posts/delete/&amp;id=$POST_ID" \
+curl -sS "$API_URL?q=v1-alpha/posts/delete/&amp;id=$POST_ID" \
   -H "X-Couch-API-Token: $API_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{}' \
@@ -400,7 +400,7 @@ curl -sS "$API_URL?q=v0.9-beta/posts/delete/&amp;id=$POST_ID" \
 <h3>What about the friends we made?</h3>
 <p>Before deleting a parent with a reverse-relation field such as <code>gallery</code>, decide what should happen to its related records. The default is <code>keep</code>: the API does not intentionally delete them. Couch can still remove their links to the deleted parent, so keeping a record does not preserve the association. To state the supported policy explicitly, set <code>POST_ID</code> to a disposable post and send:</p>
 <pre><code class="language-bash"># Delete a disposable post while keeping its related gallery records.
-curl -sS "$API_URL?q=v0.9-beta/posts/delete/&amp;id=$POST_ID" \
+curl -sS "$API_URL?q=v1-alpha/posts/delete/&amp;id=$POST_ID" \
   -H "X-Couch-API-Token: $API_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"reverse_relations":{"gallery":"keep"}}' \
@@ -424,21 +424,21 @@ curl -sS "$API_URL?q=v0.9-beta/posts/delete/&amp;id=$POST_ID" \
 <p>Couch repeatable regions let editors add, remove, and reorder rows of fields. The demo post has a repeatable region that happens to be called <code>highlights</code>; yours could have any name defined in its template. Let's take a look at this one: each row has a text <code>heading</code> and a textarea <code>detail</code>. Use the template's <code>posts/doc/</code> endpoint to discover its fields.</p>
 <p>To replace a supported repeatable, include its name in the JSON body with an array of complete row objects. Put the rows in the order you want and include every cell as a string, with no extra cells. The array replaces the entire region; omit the field to leave it unchanged. Keep each region to at most 100 rows and 64 KiB of JSON.</p>
 <pre><code class="language-bash"># Replace highlights with two ordered rows.
-curl -sS "$API_URL?q=v0.9-beta/posts/edit/&amp;id=$POST_ID" \
+curl -sS "$API_URL?q=v1-alpha/posts/edit/&amp;id=$POST_ID" \
   -H "X-Couch-API-Token: $API_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"highlights":[{"heading":"Observe","detail":"Take a closer look."},{"heading":"Record","detail":"Write down what changed."}]}' \
   | jq '.data.fields.highlights'
 
 # Reorder by sending the full replacement array in the desired order.
-curl -sS "$API_URL?q=v0.9-beta/posts/edit/&amp;id=$POST_ID" \
+curl -sS "$API_URL?q=v1-alpha/posts/edit/&amp;id=$POST_ID" \
   -H "X-Couch-API-Token: $API_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"highlights":[{"heading":"Record","detail":"Write down what changed."},{"heading":"Observe","detail":"Take a closer look."}]}' \
   | jq '.data.fields.highlights'
 
 # Clear all highlights.
-curl -sS "$API_URL?q=v0.9-beta/posts/edit/&amp;id=$POST_ID" \
+curl -sS "$API_URL?q=v1-alpha/posts/edit/&amp;id=$POST_ID" \
   -H "X-Couch-API-Token: $API_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"highlights":[]}' \
@@ -453,7 +453,7 @@ curl -sS "$API_URL?q=v0.9-beta/posts/edit/&amp;id=$POST_ID" \
 <h2 id="mosaics">A peek at the mosaic</h2>
 <p>Let's admire the tiles! Set <code>POST_ID</code> to a post with content blocks, then run the request below. Look at each row's <code>id</code>, <code>type</code>, <code>label</code>, and <code>fields</code>; rows appear in mosaic order. In the demo, <code>text_block</code> tiles have <code>heading</code> and rich-text <code>body</code>, while <code>image_block</code> tiles have <code>image</code> and <code>caption</code>.</p>
 <pre><code class="language-bash"># Inspect the selected post's mosaic rows.
-curl -sS "$API_URL?q=v0.9-beta/posts/&amp;id=$POST_ID" \
+curl -sS "$API_URL?q=v1-alpha/posts/&amp;id=$POST_ID" \
   -H "X-Couch-API-Token: $API_TOKEN" \
   | jq '.data[0].fields.content_blocks.rows'</code></pre>
 <p class="example-output">Example output for a post with a text block (values vary by content):</p>
@@ -466,7 +466,7 @@ curl -sS "$API_URL?q=v0.9-beta/posts/&amp;id=$POST_ID" \
 <h2 id="errors">A few important guardrails</h2>
 <p>Even the best adventures have guardrails. Inspect the HTTP status as well as the JSON <code>success</code> and <code>message</code>. API-generated aborts default to 400, including a missing required ID; a missing or invalid token returns 401, unknown routes or nonexistent IDs can return 404, and wrong write methods 405. Couch or addon failures can still bypass the JSON error format.</p>
 <pre><code class="language-bash"># Show response headers for a request without a token.
-curl -i "$API_URL?q=v0.9-beta/templates/"</code></pre>
+curl -i "$API_URL?q=v1-alpha/templates/"</code></pre>
 <ul>
     <li>The intended access baseline is what a Couch administrator can access. Template discovery is capped at administrator level; ID reads and list candidates are checked against Couch's inherited page/folder access level. Field, action, and other permission rules are incomplete. Do not assume the API currently matches Couch admin permissions.</li>
     <li>A token does not create a Couch admin user. Couch persistence may still use the current session's actual access level, so token-only writes to restricted content can fail even when a Couch administrator could perform them. Other administrative action rules still need review.</li>

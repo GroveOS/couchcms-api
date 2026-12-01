@@ -424,7 +424,7 @@
 
 <cms:capture into='system' is_json='1'>{
 	"version" : {
-		"latest" : "0.9-beta"
+		"latest" : "1-alpha"
 	},
 	"timing" : {
 		"timestamp" : "<cms:date format='Y-m-d H:i:s' />",
@@ -624,45 +624,45 @@
 <cms:template title='API' hidden='1' routable='1'>
 
 	<cms:route
-		name='v0.9-beta.index'
-		path='v0.9-beta/index/'
+		name='v1-alpha.index'
+		path='v1-alpha/index/'
 	/>
 
 	<cms:route
-		name='v0.9-beta.templates'
-		path='v0.9-beta/templates/'
+		name='v1-alpha.templates'
+		path='v1-alpha/templates/'
 	/>
 
 	<cms:route
-		name='v0.9-beta.list'
-		path='v0.9-beta/{:template}/'
+		name='v1-alpha.list'
+		path='v1-alpha/{:template}/'
 	/>
 
 	<cms:route
-		name='v0.9-beta.doc'
-		path='v0.9-beta/{:template}/doc/'
+		name='v1-alpha.doc'
+		path='v1-alpha/{:template}/doc/'
 	/>
 
 	<cms:route
-		name='v0.9-beta.create'
-		path='v0.9-beta/{:template}/create/'
+		name='v1-alpha.create'
+		path='v1-alpha/{:template}/create/'
 	/>
 
 	<cms:route
-		name='v0.9-beta.edit'
-		path='v0.9-beta/{:template}/edit/'
+		name='v1-alpha.edit'
+		path='v1-alpha/{:template}/edit/'
 	/>
 
 	<cms:route
-		name='v0.9-beta.delete'
-		path='v0.9-beta/{:template}/delete/'
+		name='v1-alpha.delete'
+		path='v1-alpha/{:template}/delete/'
 	/>
 
 </cms:template>
 <cms:match_route debug='0' />
 
 <!-- Mutations must never be triggered by a read request. -->
-<cms:if k_matched_route='v0.9-beta.create' || k_matched_route='v0.9-beta.edit' || k_matched_route='v0.9-beta.delete'>
+<cms:if k_matched_route='v1-alpha.create' || k_matched_route='v1-alpha.edit' || k_matched_route='v1-alpha.delete'>
 	<cms:php>
 		global $CTX;
 		$CTX->set('api_request_is_post', isset($_SERVER['REQUEST_METHOD']) && strtoupper($_SERVER['REQUEST_METHOD']) === 'POST' ? '1' : '0', 'global');
@@ -675,7 +675,7 @@
 		<cms:call 'api-abort' message='This operation requires POST.' />
 	</cms:if>
 </cms:if>
-<cms:if k_matched_route='v0.9-beta.edit' || k_matched_route='v0.9-beta.delete'>
+<cms:if k_matched_route='v1-alpha.edit' || k_matched_route='v1-alpha.delete'>
 	<cms:if request.api.id=''>
 		<cms:php>http_response_code(400);</cms:php>
 		<cms:call 'api-abort' message='An ID is required for this operation.' />
@@ -836,7 +836,7 @@
 </cms:each>
 
 <!-- Reject unrecognized form fields before attempting a write. -->
-<cms:if k_matched_route='v0.9-beta.create' || k_matched_route='v0.9-beta.edit'>
+<cms:if k_matched_route='v1-alpha.create' || k_matched_route='v1-alpha.edit'>
 	<cms:php>
 		global $CTX;
 		$postables = $CTX->get('request.resource.postables');
@@ -913,7 +913,7 @@
 						$error = 'Writing local upload URLs is not yet supported; Couch may modify the file.';
 					}
 				}
-				if (!$error && $CTX->get('k_matched_route') === 'v0.9-beta.edit') {
+				if (!$error && $CTX->get('k_matched_route') === 'v1-alpha.edit') {
 					$page = new KWebpage((int)$CTX->get('request.api.template.id'), (int)$CTX->get('request.api.id'));
 					if ($page->error || !isset($page->_fields[$name]) || $page->_fields[$name]->k_type !== 'image') {
 						$error = 'Unable to validate the existing image field.';
@@ -955,7 +955,7 @@
 				if (count(array_unique($ids)) !== count($ids)) $error = 'Duplicate relation IDs are not allowed.';
 				$source = null;
 				if (!$error) {
-					$source_id = $CTX->get('k_matched_route') === 'v0.9-beta.edit' ? (int)$CTX->get('request.api.id') : -1;
+					$source_id = $CTX->get('k_matched_route') === 'v1-alpha.edit' ? (int)$CTX->get('request.api.id') : -1;
 					$source = new KWebpage((int)$CTX->get('request.api.template.id'), $source_id);
 					if ($source->error || !isset($source->_fields[$name]) || get_class($source->_fields[$name]) !== 'Relation') {
 						$error = 'Unable to validate this relation field.';
@@ -1046,7 +1046,7 @@
 </cms:each>
 
 <!-- An optional import is staged only after all regular input has been validated. -->
-<cms:if k_matched_route='v0.9-beta.create' || k_matched_route='v0.9-beta.edit'>
+<cms:if k_matched_route='v1-alpha.create' || k_matched_route='v1-alpha.edit'>
 	<cms:php>
 		global $CTX, $Config;
 		$import_error = '';
@@ -1229,11 +1229,11 @@
 
 
 <!--
-	:: v0.9-beta.INDEX
+	:: v1-alpha.INDEX
 	| For the index route, we simply list all of the available routes.
 -->
 
-<cms:if k_matched_route='v0.9-beta.index'>
+<cms:if k_matched_route='v1-alpha.index'>
 
 	<cms:capture into='response.data' is_json='1'>{}</cms:capture>
 	<cms:set response.message='Listing API routes.' scope='global' />
@@ -1248,22 +1248,22 @@
 						{
 							"name" : "blog-posts.php",
 							"title" : "Blog Posts",
-							"exampleEnpoint" : "https://your-site.com/api.php?q=v0.9-beta/blog-posts/edit/&id=242"
+							"exampleEnpoint" : "https://your-site.com/api.php?q=v1-alpha/blog-posts/edit/&id=242"
 						},
 						{
 							"name" : "products.php",
 							"title" : "Products",
-							"exampleEnpoint" : "https://your-site.com/api.php?q=v0.9-beta/products/&limit=40"
+							"exampleEnpoint" : "https://your-site.com/api.php?q=v1-alpha/products/&limit=40"
 						},
 						{
 							"name" : "people.php",
 							"title" : "People",
-							"exampleEnpoint" : "https://your-site.com/api.php?q=v0.9-beta/people/&where=first_name.eq.John|age.gt.18"
+							"exampleEnpoint" : "https://your-site.com/api.php?q=v1-alpha/people/&where=first_name.eq.John|age.gt.18"
 						},
 						{
 							"name" : "comments",
 							"title" : "Comments",
-							"exampleEnpoint" : "https://your-site.com/api.php?q=v0.9-beta/comments/delete/&id=212833"
+							"exampleEnpoint" : "https://your-site.com/api.php?q=v1-alpha/comments/delete/&id=212833"
 						}
 					]
 				},
@@ -1319,47 +1319,47 @@
 					"synopsis" : "Endpoints are URLs used to interact with the API. The available routes include index, templates, doc, list, create, edit, and delete.",
 					"actions" : {
 						"doc" : {
-							"synopsis" : "Inspect a template's fields using its documentation endpoint, for example https://your-site.com/api.php?q=v0.9-beta/blog-posts/doc/.",
+							"synopsis" : "Inspect a template's fields using its documentation endpoint, for example https://your-site.com/api.php?q=v1-alpha/blog-posts/doc/.",
 							"examples" : [
 								{
-									"url" : "https://your-site.com/api.php?q=v0.9-beta/blog-posts/doc/",
+									"url" : "https://your-site.com/api.php?q=v1-alpha/blog-posts/doc/",
 									"description" : "Document the blog-posts.php template."
 								},
 								{
-									"url" : "https://your-site.com/api.php?q=v0.9-beta/people/doc/",
+									"url" : "https://your-site.com/api.php?q=v1-alpha/people/doc/",
 									"description" : "Document the people.php template."
 								}
 							]
 						},
 						"list" : {
-							"synopsis" : "List records using a template route such as https://your-site.com/api.php?q=v0.9-beta/blog-posts/. Use limit and nextOffset for pagination.",
+							"synopsis" : "List records using a template route such as https://your-site.com/api.php?q=v1-alpha/blog-posts/. Use limit and nextOffset for pagination.",
 							"examples" : [
 								{
-									"url" : "https://your-site.com/api.php?q=v0.9-beta/blog-posts/",
+									"url" : "https://your-site.com/api.php?q=v1-alpha/blog-posts/",
 									"description" : "List the first 10 blog posts."
 								},
 								{
-									"url" : "https://your-site.com/api.php?q=v0.9-beta/blog-posts/&limit=40",
+									"url" : "https://your-site.com/api.php?q=v1-alpha/blog-posts/&limit=40",
 									"description" : "List the first 40 blog posts."
 								},
 								{
-									"url" : "https://your-site.com/api.php?q=v0.9-beta/blog-posts/&limit=40&offset=40",
+									"url" : "https://your-site.com/api.php?q=v1-alpha/blog-posts/&limit=40&offset=40",
 									"description" : "List the next set of 40 blog posts."
 								},
 								{
-									"url" : "https://your-site.com/api.php?q=v0.9-beta/blog-posts/&id=243",
+									"url" : "https://your-site.com/api.php?q=v1-alpha/blog-posts/&id=243",
 									"description" : "List the blog post with ID 243."
 								},
 								{
-									"url" : "https://your-site.com/api.php?q=v0.9-beta/blog-posts/&id=244",
+									"url" : "https://your-site.com/api.php?q=v1-alpha/blog-posts/&id=244",
 									"description" : "List the blog post with ID 244."
 								},
 								{
-									"url" : "https://your-site.com/api.php?q=v0.9-beta/blog-posts/&where=tags.eq.242",
+									"url" : "https://your-site.com/api.php?q=v1-alpha/blog-posts/&where=tags.eq.242",
 									"description" : "List all blog posts with the tag '242'."
 								},
 								{
-									"url" : "https://your-site.com/api.php?q=v0.9-beta/blog-posts/&where=tags.eq.242&limit=40",
+									"url" : "https://your-site.com/api.php?q=v1-alpha/blog-posts/&where=tags.eq.242&limit=40",
 									"description" : "List the blog posts with the tag '242', but limit to the first 40."
 								}
 							]
@@ -1406,12 +1406,12 @@
 
 
 <!--
-	:: v0.9-beta.TEMPLATES
+	:: v1-alpha.TEMPLATES
 	| For the templates route, we simply list all of the available templates.
 	| Note: we strip down the template objects to just the basic info (no field data).
 -->
 
-<cms:else_if k_matched_route='v0.9-beta.templates' />
+<cms:else_if k_matched_route='v1-alpha.templates' />
 
 	<cms:set response.message='Listing available templates.' scope='global' />
 	<cms:each request.api.templates as='template'>
@@ -1429,12 +1429,12 @@
 
 
 <!--
-	:: v0.9-beta.DOC
+	:: v1-alpha.DOC
 	| For the doc route, we show the request.api.template object as documentation.
 	| Particularly helpful for use alongside AI LLMs and auto-generated documentation UIs.
 -->
 
-<cms:else_if k_matched_route='v0.9-beta.doc' />
+<cms:else_if k_matched_route='v1-alpha.doc' />
 
 	<cms:set response.message="Viewing '<cms:show request.api.template.title />' documentation." scope='global' />
 	<cms:set response.data=request.api.template scope='global' />
@@ -1442,11 +1442,11 @@
 
 
 <!--
-	:: v0.9-beta.CREATE
+	:: v1-alpha.CREATE
 	| For the create route, we create a new record, if the request is valid.
 	| The request is valid if postables are set, and if the postables are valid.
 -->
-<cms:else_if k_matched_route='v0.9-beta.create' />
+<cms:else_if k_matched_route='v1-alpha.create' />
 
 	<cms:each request.resource.postings as='posting'>
 		<cms:set postings_are_present='1' scope='global' />
@@ -1480,7 +1480,7 @@
 
 
 <!--
-	:: v0.9-beta.LIST
+	:: v1-alpha.LIST
 	| We start with an empty array, then fill it with the data from the template.
 	| If we're in the list route, we limit the results to 10. If request.api.id is given,
 	| we limit the results to that resource, and if it isn't given, we limit the results
@@ -1488,7 +1488,7 @@
 	| there are more resources available, if applicable.
 -->
 
-<cms:else_if k_matched_route='v0.9-beta.list' />
+<cms:else_if k_matched_route='v1-alpha.list' />
 
 	<cms:set response.message="Listing '<cms:show request.api.template.title />' records." scope='global' />
 
@@ -1632,11 +1632,11 @@
 
 
 <!--
-	:: v0.9-beta.EDIT
+	:: v1-alpha.EDIT
 	| For the edit route, we edit an existing record, if the request is valid (valid postables).
 -->
 
-<cms:else_if k_matched_route='v0.9-beta.edit' />
+<cms:else_if k_matched_route='v1-alpha.edit' />
 
 	<cms:pages masterpage=request.api.template.name id=request.api.id show_future_entries='1' show_unpublished='1'>
 		<cms:php>if (!empty($GLOBALS['api_import_file'])) $GLOBALS['api_import_persistence_started'] = true;</cms:php>
@@ -1665,13 +1665,13 @@
 
 
 <!--
-	:: v0.9-beta.DELETE
+	:: v1-alpha.DELETE
 	| For the delete route, we delete an existing record.
 	| In the future, we may implement some sort of API-based confirmation step.
 	| For now, we just delete the record, so be careful.
 -->
 
-<cms:else_if k_matched_route='v0.9-beta.delete' />
+<cms:else_if k_matched_route='v1-alpha.delete' />
 
 	<!-- Reverse-relation policies are explicit; omitted fields default to keep. -->
 	<cms:php>
@@ -1845,7 +1845,7 @@
 
 </cms:if>
 
-<cms:if k_matched_route='v0.9-beta.create' || k_matched_route='v0.9-beta.edit'>
+<cms:if k_matched_route='v1-alpha.create' || k_matched_route='v1-alpha.edit'>
 	<cms:php>
 		global $CTX;
 		$warnings = $CTX->get('api_image_warnings');

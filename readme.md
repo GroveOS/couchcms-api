@@ -1,4 +1,4 @@
-# CouchCMS API v0.9-beta
+# CouchCMS API v1-alpha
 A development API for CouchCMS. It accepts token-authenticated JSON POST requests and returns JSON responses; form-encoded POSTs are also supported. The API is under development and is not ready for untrusted users or production traffic.
 
 
@@ -25,7 +25,7 @@ require_once( K_COUCH_DIR.'addons/routes/routes.php' );
 require_once( K_COUCH_DIR.'addons/data-bound-form/data-bound-form.php' );
 ```
 
-Place `api.php` in the site root. To register or update its Couch route cache, request it with both an authenticated super-admin session and the `X-Couch-API-Token` header. Use the new `v0.9-beta/` paths; earlier `v0/` paths are not supported by this release.
+Place `api.php` in the site root. To register or update its Couch route cache, request it with both an authenticated super-admin session and the `X-Couch-API-Token` header. Use the `v1-alpha/` paths.
 
 
 - - -
@@ -49,14 +49,14 @@ For reverse-relation fields, delete requests default to keeping related records.
 
 
 ## API routes
-- **v0.9-beta/index/** (API overview)
-- **v0.9-beta/templates/** (discover templates)
-- **v0.9-beta/{:template}/** (list)
-- **v0.9-beta/{:template}/doc/** (template documentation)
-- **v0.9-beta/{:template}/create/** (create)
-- **v0.9-beta/{:template}/&id={:id}** (single record)
-- **v0.9-beta/{:template}/edit/&id={:id}** (edit record)
-- **v0.9-beta/{:template}/delete/&id={:id}** (delete record)
+- **v1-alpha/index/** (API overview)
+- **v1-alpha/templates/** (discover templates)
+- **v1-alpha/{:template}/** (list)
+- **v1-alpha/{:template}/doc/** (template documentation)
+- **v1-alpha/{:template}/create/** (create)
+- **v1-alpha/{:template}/&id={:id}** (single record)
+- **v1-alpha/{:template}/edit/&id={:id}** (edit record)
+- **v1-alpha/{:template}/delete/&id={:id}** (delete record)
 
 
 - - -
@@ -72,7 +72,7 @@ Set the token privately in your shell. `jq` formats the response.
 ```bash
 API_URL="https://your-site.example/api.php"
 # Set API_TOKEN privately before running this example.
-curl -sS "$API_URL?q=v0.9-beta/templates/" \
+curl -sS "$API_URL?q=v1-alpha/templates/" \
   -H "X-Couch-API-Token: $API_TOKEN" \
   | jq
 ```

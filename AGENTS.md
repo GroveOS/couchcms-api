@@ -24,7 +24,7 @@ To set up from scratch:
 
 The settings logo and favicon are filenames in `demo/sample-data/images/`, copied by the setup script into `demo/couch/uploads/image/`. When seeding their fields, construct their URLs from `COUCH_URL` and that uploads path rather than using machine-specific fixture URLs.
 
-After copying or changing `demo/api.php`, refresh its cached routes by requesting the API with the super-admin session and the configured `K_API_TOKEN` in the `X-Couch-API-Token` header. Keep the token and cookie jar local. The experimental API routes use the `v0.9-beta/` prefix.
+After copying or changing `demo/api.php`, refresh its cached routes by requesting the API with the super-admin session and the configured `K_API_TOKEN` in the `X-Couch-API-Token` header. Keep the token and cookie jar local. The experimental API routes use the `v1-alpha/` prefix.
 
 This admin-form approach is temporary: once the API supports reliable reads and writes, prefer the API for seeding. Never put credentials, tokens, cookies, or `demo/couch/config.php` in tracked files. Human validation remains necessary.
 
